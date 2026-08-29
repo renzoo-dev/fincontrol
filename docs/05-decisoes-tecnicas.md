@@ -48,6 +48,53 @@ FinControl/                ← repositório único
 
 **Convenção de commit:** como frontend e backend vivem no mesmo repositório, commits que tocam os dois devem deixar isso explícito no escopo (ex: `feat(frontend): ...` e `feat(backend): ...` como commits separados, mesmo dentro da mesma branch/PR).
 
+### Sprint 01 — versões exatas e decisões de tooling
+
+**Express 5.2.1** (não 4.x). Versão atual, com encaminhamento automático de
+erros lançados/rejeitados em handlers `async` para o middleware de erro
+(relevante já na Sprint 03) e sintaxe de rotas mais estrita
+(`path-to-regexp` v8, parâmetros opcionais mudaram de forma).
+
+**Frontend: Vite 8.2.2 + @vitejs/plugin-react 6.1.1 + React/ReactDOM 19.2.8**,
+template JavaScript (`.jsx`), não TypeScript — coerente com a decisão de
+aprender TS de forma incremental, não como pré-requisito.
+
+**Prisma 6.19.3 (não 7.x), CLI e `@prisma/client` sempre na mesma versão.**
+Ao rodar `prisma init` com a versão mais recente publicada (`7.10.0`), o
+Prisma gerou um `prisma7.config.ts` e **instalou sozinho pastas de "skills"
+para agentes de IA** (`.claude/skills/`, `.windsurf/skills/`, `.agents/skills/`,
+`skills-lock.json`) dentro de `backend/` — nada disso tem relação com o
+projeto, e foi removido. Por isso a versão foi fixada em `6.19.3` (a última
+antes dessa mudança de comportamento do `init`), evitando esse ruído.
+
+**Mesmo na 6.19.3, `prisma init` gera um `prisma.config.ts` (TypeScript).**
+Isso é uma decisão da própria ferramenta Prisma a partir dessa versão, não
+uma escolha nossa de adotar TypeScript no projeto: é um arquivo de
+configuração só para os comandos da **CLI** do Prisma (`generate`,
+`migrate`, `studio`, `db execute` etc.), não para o código da aplicação —
+o desenvolvedor não precisa escrever TypeScript por causa dele.
+
+**`dotenv` foi adicionado como devDependency, só por causa desse arquivo.**
+O `prisma.config.ts` importa `dotenv/config` para que a CLI do Prisma
+consiga ler o `DATABASE_URL` do `.env` quando rodada diretamente
+(`npx prisma ...`). Isso é diferente do runtime da aplicação: o servidor
+Express continua carregando o `.env` nativamente via `node --env-file=.env`,
+sem depender de `dotenv` em tempo de execução.
+
+**Sem `nodemon`.** O Node 24 (instalado no ambiente de desenvolvimento) já
+suporta `node --watch` (reinício automático ao salvar) nativamente, cobrindo
+a mesma necessidade sem dependência extra.
+
+**Vulnerabilidade aceita (`npm audit` no backend):** o pacote `prisma`
+depende de `@prisma/config`, que por sua vez depende de uma versão
+vulnerável de `deepmerge-ts` (`GHSA-ggr8-5vv4-36mx`, stack exhaustion ao
+mesclar objetos recursivos). O `npm audit fix --force` sugerido rebaixaria
+o Prisma para `6.12.0`. Avaliado e **não aplicado**: é uma dependência da
+CLI de desenvolvimento, usada só para mesclar a configuração local que nós
+mesmos escrevemos — não há input de usuário/atacante alcançando esse
+código no MVP. Revisitar se o Prisma publicar um patch dentro da 6.19.x ou
+se o `npm audit` mudar de avaliação.
+
 ### IDs não sequenciais
 
 **Decisão:** identificadores não devem ser previsíveis (ex: 1, 2, 3, 4). Usar identificadores aleatórios/fortes.
