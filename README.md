@@ -18,7 +18,30 @@ Monorepo simples (um único repositório Git, sem ferramentas de workspace) — 
 
 ## Setup
 
-Ainda não há projeto para rodar — a inicialização do Vite (frontend) e do Express (backend) é escopo da Sprint 01. Este README será atualizado com instruções de instalação e execução assim que isso existir.
+Pré-requisitos: Node.js 24+, PostgreSQL 16+ rodando localmente com um role e
+um database criados para o projeto (ver `docs/05-decisoes-tecnicas.md`).
+
+### Backend
+
+```bash
+cd backend
+npm install
+cp .env.example .env   # depois ajuste DATABASE_URL, JWT_SECRET
+npm run dev             # http://localhost:3000
+```
+
+### Frontend
+
+```bash
+cd frontend
+npm install
+cp .env.example .env
+npm run dev              # abre a URL local do Vite
+```
+
+Ainda não há schema do banco (Sprint 02) nem rotas da API (Sprint 03) — por
+enquanto o backend só sobe o servidor Express e o frontend só renderiza uma
+tela placeholder.
 
 ## Convenções
 
