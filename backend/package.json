@@ -3,14 +3,27 @@
   "version": "0.0.0",
   "private": true,
   "scripts": {
+    "dev": "node --watch --env-file=.env src/index.js",
+    "start": "node --env-file=.env src/index.js",
     "lint": "eslint .",
     "format": "prettier --write ."
   },
+  "dependencies": {
+    "@prisma/client": "6.19.3",
+    "express": "5.2.1"
+  },
   "devDependencies": {
     "@eslint/js": "^9.9.0",
+    "dotenv": "^16.4.5",
     "eslint": "^9.9.0",
     "eslint-config-prettier": "^9.1.0",
     "globals": "^15.9.0",
-    "prettier": "^3.3.3"
+    "prettier": "^3.3.3",
+    "prisma": "6.19.3"
+  },
+  "allowScripts": {
+    "prisma@6.19.3": true,
+    "@prisma/engines@6.19.3": true,
+    "@prisma/client@6.19.3": true
   }
 }
