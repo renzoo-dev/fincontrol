@@ -1,0 +1,117 @@
+# 03 — Modelo de Dados
+
+> Esta é a fonte única de verdade do modelo conceitual. A modelagem física (tipos exatos do Postgres, índices, schema Prisma) é o próximo passo, feito em conjunto — este documento define **o quê**, não ainda o **como físico**.
+
+## Entidades (MVP)
+
+Apenas quatro entidades. **Não existe `Bank` nem `Transfer`** (decisões registradas em `05-decisoes-tecnicas.md`).
+
+```
+User
+Account
+Transaction
+Category
+```
+
+## User
+
+```
+User
+├── id
+├── name
+├── email
+├── emailVerified
+├── passwordHash
+├── createdAt
+├── updatedAt
+└── deletedAt
+```
+
+## Account
+
+```
+Account
+├── id
+├── userId
+├── bankName        (texto livre, ex: "Nubank")
+├── bankImg         (referência de ícone — vem de biblioteca externa, não de tabela própria)
+├── initialBalance
+├── createdAt
+├── updatedAt
+└── deletedAt
+```
+
+Saldo atual **não é uma coluna** — é sempre calculado (ver RN02 em `02-regras-de-negocio.md`).
+
+## Category
+
+```
+Category
+├── id
+├── name
+├── description
+├── type            (INCOME | EXPENSE)
+├── createdAt
+├── updatedAt
+└── deletedAt
+```
+
+Pré-definidas pelo sistema no MVP (não há criação livre pelo usuário).
+
+Exemplos de `INCOME`: Salário, Freelance, Venda, Investimentos, Benefícios, Outros.
+Exemplos de `EXPENSE`: Alimentação, Transporte, Moradia, Educação, Saúde, Lazer, Compras, Assinaturas, Serviços, Outros.
+
+## Transaction
+
+```
+Transaction
+├── id
+├── accountId
+├── categoryId      (preenchido em receita/despesa, null em transferência)
+├── transferId       (null em receita/despesa, preenchido em transferência)
+├── amount           (sempre positivo)
+├── direction         (IN | OUT)
+├── description
+├── date             (data financeira do evento)
+├── createdAt        (quando o registro foi criado)
+├── updatedAt
+└── deletedAt
+```
+
+Não existe campo `status`. "Programada" vs "realizada" é derivado comparando `date` com a data atual (ver `05-decisoes-tecnicas.md`).
+
+## Relacionamentos
+
+```
+User        1:N  Account
+Account     1:N  Transaction
+Category    1:N  Transaction
+```
+
+Regra central (RN06): `Transaction.categoryId XOR Transaction.transferId` — exatamente um dos dois, nunca ambos, nunca nenhum.
+
+Transferência = duas `Transaction`s ligadas pelo mesmo `transferId`:
+
+```
+transferId
+    │
+    ├── Transaction (OUT, na conta de origem)
+    └── Transaction (IN, na conta de destino)
+```
+
+## Dinheiro no banco
+
+Valores monetários nunca usam `float`. Modelagem física usará tipo decimal exato do Postgres (`NUMERIC`) — precisão e escala exatas a definir na modelagem física.
+
+## Próximo passo (modelagem física)
+
+Quando formos para a Sprint de banco de dados, ainda falta decidir e documentar:
+
+- tipos de dados exatos do Postgres para cada campo;
+- primary keys (estratégia de ID, ver `06-seguranca.md`);
+- foreign keys, nullable/not null, unique;
+- check constraints (ex: `amount > 0`, `initialBalance >= 0`);
+- índices;
+- enums (`type`, `direction`);
+- precisão/escala do `NUMERIC`;
+- schema Prisma e migrations.
