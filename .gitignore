@@ -8,6 +8,9 @@ node_modules/
 dist/
 build/
 
+# Prisma generated client
+backend/src/generated/prisma/
+
 # OS / editor
 .DS_Store
 *.log
