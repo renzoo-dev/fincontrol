@@ -99,7 +99,29 @@ se o `npm audit` mudar de avaliação.
 
 **Decisão:** identificadores não devem ser previsíveis (ex: 1, 2, 3, 4). Usar identificadores aleatórios/fortes.
 
-**Importante:** isso reduz a previsibilidade dos IDs expostos pela API, mas **não substitui autorização**. Mesmo com ID aleatório, o backend sempre valida se o recurso pertence ao usuário autenticado (ver `06-seguranca.md`). O tipo exato (UUID, ULID, etc.) será decidido na modelagem física.
+**Importante:** isso reduz a previsibilidade dos IDs expostos pela API, mas **não substitui autorização**. Mesmo com ID aleatório, o backend sempre valida se o recurso pertence ao usuário autenticado (ver `06-seguranca.md`).
+
+### Sprint 02 — modelagem física
+
+**Estratégia de ID: UUID v7.** Campo `@id @default(uuid(7)) @db.Uuid` em todas as tabelas.
+
+**Por quê:** UUID v7 é aleatório (não é sequência previsível como 1, 2, 3), mas embute um componente de tempo que faz os IDs ficarem ordenáveis por criação — isso melhora a localidade dos índices B-tree (inserções "no final" da árvore, menos fragmentação) em comparação a UUID v4 puro.
+
+**Trade-off aceito:** por embutir tempo, o próprio ID revela a ordem/momento aproximado de criação do registro (ex: dá para saber que uma conta foi criada antes de outra, ou aproximadamente quando). Isso não compromete a regra de autorização (RN12 / `06-seguranca.md` — o backend sempre valida posse do recurso, independente do ID), mas é uma pequena perda de opacidade em troca de performance de índice. Avaliado e aceito para o MVP.
+
+**Precisão monetária: `NUMERIC(14,2)`** para `Account.initialBalance` e `Transaction.amount`. Suporta valores até ~999 bilhões com 2 casas decimais — margem ampla para uso pessoal, sem exagero desnecessário.
+
+**Check constraints via SQL manual na migration.** O Prisma **não tem suporte declarativo a CHECK constraint** no `schema.prisma` (não existe `@@check`). As regras que `02-regras-de-negocio.md` deixa explicitamente a cargo do Postgres foram adicionadas escrevendo o `ALTER TABLE ... ADD CONSTRAINT ... CHECK (...)` diretamente no arquivo de migration gerado, após o Prisma criar as tabelas:
+
+- `Account`: `initialBalance >= 0` (RN01).
+- `Transaction`: `amount > 0` (RN07).
+- `Transaction`: XOR entre `categoryId` e `transferId` (RN06) — exatamente um dos dois preenchido.
+
+**Risco a monitorar:** essas constraints não existem no `schema.prisma`, só no banco (documentado também como comentário acima de cada model no schema). Se uma migration futura recriar essas tabelas (ex: via `prisma migrate reset` seguido de `prisma migrate dev` puro, sem repetir o SQL manual), os CHECKs seriam perdidos silenciosamente. Toda migration futura que alterar `Account` ou `Transaction` deve reconferir se os CHECKs continuam presentes.
+
+**Índices:** um `@@index` simples por FK (`Account.userId`, `Transaction.accountId`, `Transaction.categoryId`, `Transaction.transferId`) e em `Transaction.date`. Não foram usados índices parciais (`WHERE deletedAt IS NULL`) — também exigiriam SQL manual (Prisma não suporta declarativamente) e não se justificam no volume de dados do MVP; revisitar se performance de consultas filtradas por `deletedAt` se tornar um problema real.
+
+**Geração do Prisma Client em CommonJS.** O generator `prisma-client` (novo, substituto do `prisma-client-js`) gera por padrão arquivos `.ts` pensados para ESM. Como o backend usa CommonJS (`require`) e a decisão do projeto é não introduzir TypeScript no código da aplicação, foi adicionado `moduleFormat = "cjs"` ao bloco `generator client`. Mesmo assim, o client gerado continua sendo `.ts` com sintaxe de `import`/`export` — funciona porque o Node 24 detecta e reinterpreta esses arquivos automaticamente ao serem `require()`-ados (com um aviso de performance no console, sem impacto real na escala do MVP). Não foi adicionado build step (`tsc`) nem mudança para ESM no projeto — isso seria uma mudança arquitetural maior, fora do escopo desta sprint.
 
 ## Decisões pendentes
 
@@ -114,7 +136,6 @@ Estas ainda não foram tomadas — devem ser avaliadas conforme o objetivo do pr
 - CI/CD.
 - Estratégia de monitoramento/observabilidade.
 - Estratégia de testes (unitário, integração — ferramentas específicas).
-- Tipos físicos exatos do Postgres, PKs, FKs, constraints, índices, enums, precisão do `NUMERIC` (ver `03-modelo-de-dados.md`).
 - Política de exclusão/anonimização de dados (LGPD, se relevante).
 
 ## Regra geral para novas decisões

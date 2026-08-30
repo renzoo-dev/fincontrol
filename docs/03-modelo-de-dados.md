@@ -103,15 +103,12 @@ transferId
 
 Valores monetários nunca usam `float`. Modelagem física usará tipo decimal exato do Postgres (`NUMERIC`) — precisão e escala exatas a definir na modelagem física.
 
-## Próximo passo (modelagem física)
+## Modelagem física (Sprint 02 — concluída)
 
-Quando formos para a Sprint de banco de dados, ainda falta decidir e documentar:
+A modelagem física foi feita em `backend/prisma/schema.prisma`. Decisões e justificativas completas em `05-decisoes-tecnicas.md`. Resumo:
 
-- tipos de dados exatos do Postgres para cada campo;
-- primary keys (estratégia de ID, ver `06-seguranca.md`);
-- foreign keys, nullable/not null, unique;
-- check constraints (ex: `amount > 0`, `initialBalance >= 0`);
-- índices;
-- enums (`type`, `direction`);
-- precisão/escala do `NUMERIC`;
-- schema Prisma e migrations.
+- Primary keys: `UUID` (`@db.Uuid`), geradas como UUID v7.
+- Valores monetários (`amount`, `initialBalance`): `NUMERIC(14,2)`.
+- Enums: `CategoryType` (`INCOME`/`EXPENSE`), `TransactionDirection` (`IN`/`OUT`).
+- Check constraints (`amount > 0`, `initialBalance >= 0`, XOR entre `categoryId`/`transferId`): aplicados via SQL manual na migration, pois o Prisma não suporta `@@check` declarativo.
+- Índices: um `@@index` em cada FK (`Account.userId`, `Transaction.accountId`, `Transaction.categoryId`, `Transaction.transferId`) e em `Transaction.date`.
