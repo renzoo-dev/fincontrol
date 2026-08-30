@@ -38,6 +38,7 @@ Leia o(s) arquivo(s) relevante(s) antes de mexer em qualquer parte relacionada:
 | `05-decisoes-tecnicas.md` | Decisões já resolvidas (com justificativa) + decisões ainda pendentes |
 | `06-seguranca.md` | Autenticação, autorização, IDs, rate limiting, validação |
 | `07-plano-de-sprints.md` | Plano de sprints do MVP — objetivo, tarefas e critério de conclusão de cada etapa |
+| `08-prompt-padrao-sprint.md` | Templates de prompt para iniciar/aprovar cada sprint (uso do desenvolvedor, referência) |
 
 ## Prioridade em caso de conflito
 
