@@ -1,15 +1,92 @@
 // This is your Prisma schema file,
 // learn more about it in the docs: https://pris.ly/d/prisma-schema
 
-// Looking for ways to speed up your queries, or scale easily with your serverless or edge functions?
-// Try Prisma Accelerate: https://pris.ly/cli/accelerate-init
-
 generator client {
-  provider = "prisma-client"
-  output   = "../src/generated/prisma"
+  provider     = "prisma-client"
+  output       = "../src/generated/prisma"
+  moduleFormat = "cjs"
 }
 
 datasource db {
   provider = "postgresql"
   url      = env("DATABASE_URL")
+}
+
+enum CategoryType {
+  INCOME
+  EXPENSE
+}
+
+enum TransactionDirection {
+  IN
+  OUT
+}
+
+model User {
+  id             String    @id @default(uuid(7)) @db.Uuid
+  name           String
+  email          String    @unique
+  emailVerified  Boolean   @default(false)
+  passwordHash   String
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+  deletedAt      DateTime?
+
+  accounts Account[]
+}
+
+// initialBalance >= 0 é imposto via CHECK constraint adicionado manualmente
+// na migration SQL (Prisma não suporta @@check declarativo). Ver
+// docs/05-decisoes-tecnicas.md.
+model Account {
+  id             String    @id @default(uuid(7)) @db.Uuid
+  userId         String    @db.Uuid
+  bankName       String
+  bankImg        String
+  initialBalance Decimal   @db.Decimal(14, 2)
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+  deletedAt      DateTime?
+
+  user         User          @relation(fields: [userId], references: [id])
+  transactions Transaction[]
+
+  @@index([userId])
+}
+
+model Category {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  name        String
+  description String?
+  type        CategoryType
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  deletedAt   DateTime?
+
+  transactions Transaction[]
+}
+
+// amount > 0 e (categoryId XOR transferId) são impostos via CHECK constraint
+// adicionado manualmente na migration SQL (Prisma não suporta @@check
+// declarativo). Ver docs/05-decisoes-tecnicas.md.
+model Transaction {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  accountId   String    @db.Uuid
+  categoryId  String?   @db.Uuid
+  transferId  String?   @db.Uuid
+  amount      Decimal   @db.Decimal(14, 2)
+  direction   TransactionDirection
+  description String?
+  date        DateTime
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  deletedAt   DateTime?
+
+  account  Account   @relation(fields: [accountId], references: [id])
+  category Category? @relation(fields: [categoryId], references: [id])
+
+  @@index([accountId])
+  @@index([categoryId])
+  @@index([transferId])
+  @@index([date])
 }
