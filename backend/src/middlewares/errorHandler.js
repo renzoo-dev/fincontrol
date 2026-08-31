@@ -1,11 +1,11 @@
 const { ZodError } = require('zod');
+const { Prisma } = require('../generated/prisma/client.ts');
 const ApiError = require('../utils/ApiError');
 const { sendError } = require('../utils/response');
 
-// TODO (Sprint 05+): quando os Services passarem a usar o Prisma em queries de
-// negócio, mapear aqui os códigos de erro do Prisma (ex.: P2002 - violação de
-// unicidade, P2025 - registro não encontrado, P2003 - violação de FK) para
-// status HTTP apropriados, em vez de caírem no 500 genérico abaixo.
+// TODO (Sprint 05+): mapear outros códigos de erro do Prisma (ex.: P2025 -
+// registro não encontrado, P2003 - violação de FK) conforme forem
+// aparecendo em queries de negócio, em vez de caírem no 500 genérico abaixo.
 
 // Express só reconhece middleware de erro com exatamente 4 parâmetros;
 // `next` precisa existir mesmo sem uso.
@@ -21,6 +21,11 @@ function errorHandler(err, req, res, next) {
 
   if (err instanceof ZodError) {
     return sendError(res, 400, 'Erro de validação', err.issues);
+  }
+
+  if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
+    const fields = err.meta?.target;
+    return sendError(res, 409, 'Registro já existe', fields ? { fields } : null);
   }
 
   // Erros de middlewares como express.json() (body-parser) seguem a convenção
