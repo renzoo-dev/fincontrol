@@ -123,6 +123,38 @@ se o `npm audit` mudar de avaliação.
 
 **Geração do Prisma Client em CommonJS.** O generator `prisma-client` (novo, substituto do `prisma-client-js`) gera por padrão arquivos `.ts` pensados para ESM. Como o backend usa CommonJS (`require`) e a decisão do projeto é não introduzir TypeScript no código da aplicação, foi adicionado `moduleFormat = "cjs"` ao bloco `generator client`. Mesmo assim, o client gerado continua sendo `.ts` com sintaxe de `import`/`export` — funciona porque o Node 24 detecta e reinterpreta esses arquivos automaticamente ao serem `require()`-ados (com um aviso de performance no console, sem impacto real na escala do MVP). Não foi adicionado build step (`tsc`) nem mudança para ESM no projeto — isso seria uma mudança arquitetural maior, fora do escopo desta sprint.
 
+### Sprint 03 — infraestrutura da API
+
+**Validação de entrada: `zod`.**
+
+**Por quê:** schema-first, com parsing e coerção de tipos embutidos (o dado já sai validado e no tipo certo, pronto para uso no Service), zero dependências externas, e migração natural caso o projeto passe a adotar TypeScript de forma incremental no futuro (decisão já registrada em `04-arquitetura.md`).
+
+**Alternativas avaliadas:** `joi` (maduro, muito usado com Express, mas sem coerção de tipos tão direta) e `express-validator` (idiomático ao Express, porém tende a espalhar validação em chains por rota em vez de schemas centralizados e reutilizáveis — mais difícil de reaproveitar em payloads aninhados, como o de uma transferência).
+
+**Como é usado:** `middlewares/validate.js` expõe uma factory `validate(schema, source)` que roda `schema.safeParse` sobre `req.body`/`req.query`/`req.params`, substitui o campo pelo dado já validado e delega falhas ao `errorHandler` global. Nesta sprint a infraestrutura foi criada sem nenhum schema real associado — os primeiros schemas de negócio aparecem a partir da Sprint 04.
+
+**Logging básico: `console` nativo (sem biblioteca).**
+
+**Por quê:** a tarefa da sprint pede logging "básico" (método, path, status, tempo de resposta), e o projeto evita adicionar dependências sem necessidade real comprovada (`04-arquitetura.md`). `console.log`/`console.error` cobrem esse requisito sem custo extra.
+
+**Alternativas avaliadas:** `morgan` (cobriria só o log de requisição HTTP, com integração de uma linha) e `pino` (logs estruturados em JSON, mais robusto para produção, mas com configuração e dependência maiores do que o pedido "básico" justifica agora). Revisitar se a Sprint 12 (segurança/hardening) ou a Sprint 15 (performance/observabilidade) exigirem logs estruturados ou agregação em produção.
+
+**Formato padronizado de resposta da API: `{ success, data, error }`.**
+
+```json
+// sucesso
+{ "success": true, "data": { "status": "ok" } }
+
+// erro
+{ "success": false, "error": { "message": "Erro de validação", "details": [ ... ] } }
+```
+
+**Por quê:** simples de consumir no frontend (`if (res.success)`), fácil de estender depois com um campo `meta` (ex.: paginação, na Sprint 11), sem a verbosidade de adotar uma especificação formal (ex.: JSON:API) pela metade.
+
+**Alternativa avaliada:** formato inspirado em JSON:API (`{ data }` / `{ errors: [] }`) — suporta múltiplos erros nativamente, mas a especificação completa exige `links`, `type`, `included`, que não fariam sentido adotar parcialmente; viraria um "quase padrão" inconsistente para uma API interna consumida só pelo próprio frontend.
+
+**Onde é aplicado:** `utils/response.js` (`sendSuccess`/`sendError`) é o único lugar que monta esse JSON — controllers e o `errorHandler` global sempre passam por ali, nunca formatam a resposta manualmente.
+
 ## Decisões pendentes
 
 Estas ainda não foram tomadas — devem ser avaliadas conforme o objetivo do projeto e o que o desenvolvedor quer aprender, não por preferência pessoal ou "melhor prática" genérica. Serão discutidas na sprint técnica correspondente.
