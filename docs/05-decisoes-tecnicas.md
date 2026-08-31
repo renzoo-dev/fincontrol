@@ -155,12 +155,37 @@ se o `npm audit` mudar de avaliação.
 
 **Onde é aplicado:** `utils/response.js` (`sendSuccess`/`sendError`) é o único lugar que monta esse JSON — controllers e o `errorHandler` global sempre passam por ali, nunca formatam a resposta manualmente.
 
+### Sprint 04 — cadastro e autenticação
+
+**Estratégia de sessão/credencial: JWT access + refresh token.**
+
+- Access token: JWT assinado (HS256, `jsonwebtoken`), payload mínimo (`sub` = user id), expira em 15 min (`JWT_ACCESS_EXPIRES_IN`). Verificado sem consulta ao banco (stateless), no middleware `middlewares/authenticate.js`.
+- Refresh token: string aleatória opaca de alta entropia (`crypto.randomBytes`, não é um JWT), expira em 7 dias (`JWT_REFRESH_EXPIRES_IN`). Armazenada **hasheada** (SHA-256, `utils/crypto.js`) na tabela `RefreshToken` — nunca em texto puro, assim como senha — para permitir revogação (logout, reset de senha).
+- Rotação: a cada `POST /auth/refresh`, o refresh token usado é revogado (`revokedAt`) e um novo é emitido (rotação single-use). Reduz o risco de reuso de um token roubado.
+- Transporte: refresh token em cookie `httpOnly`, `sameSite=lax`, `secure` só em produção, restrito a `path=/auth`. Access token no corpo da resposta, para o frontend enviar via header `Authorization: Bearer`.
+
+**Por quê:** decisão tomada com o desenvolvedor priorizando aprendizado do padrão mais próximo do usado em produção (access/refresh), aceitando a complexidade extra de gerenciar duas peças em troca de revogação real (logout efetivo) e tokens de vida curta.
+
+**Atenção a CORS/cookie:** frontend (Vite, porta `5173`) e backend (porta `3000`) são origens diferentes mesmo em localhost. `app.js` usa `cors({ origin: process.env.FRONTEND_URL, credentials: true })` — obrigatório para o navegador enviar/receber o cookie `httpOnly` entre portas diferentes. `sameSite=lax` funciona em dev porque portas diferentes do mesmo host ainda contam como "mesmo site"; ao fazer deploy com domínios diferentes (Vercel/Railway), revisitar para `sameSite=none` + `secure=true`.
+
+**Alternativas avaliadas:** sessão em cookie com store no banco (mais simples de revogar, mas dependeria de consulta ao banco em toda requisição autenticada) e JWT único sem refresh (mais simples, mas logout não invalida o token de fato). Descartadas em favor do padrão access+refresh.
+
+**Hash de senha: `bcrypt`.**
+
+**Por quê:** biblioteca mais madura e usada, API simples, amplamente documentada — preferida pelo desenvolvedor por ser o exemplo mais comum em material de estudo sobre autenticação. Alternativa avaliada: `argon2id` (mais moderno, recomendado atualmente pela OWASP, mas com menos tutoriais/exemplos difundidos).
+
+**Envio de e-mail (verificação de cadastro e recuperação de senha): stub, sem provedor real.**
+
+`utils/mailer.js` só loga o token no console (`sendEmail`), e lança erro se chamado com `NODE_ENV=production` — torna o bloqueio explícito em runtime, não só em comentário.
+
+**Por quê:** o provedor de e-mail ainda não foi escolhido (ver decisões pendentes abaixo) e integrá-lo agora adicionaria escopo (conta em serviço externo, variáveis de ambiente, dependência nova) a uma sprint que já é grande. O fluxo de negócio completo (geração de token, expiração, confirmação) é entregue; só o envio real fica pendente.
+
+**Bloqueador para a Sprint 16 (Deploy):** `utils/mailer.js` precisa ser substituído por um provedor real antes de qualquer deploy em produção — o stub lança erro em `NODE_ENV=production` justamente para impedir que isso passe despercebido.
+
 ## Decisões pendentes
 
 Estas ainda não foram tomadas — devem ser avaliadas conforme o objetivo do projeto e o que o desenvolvedor quer aprender, não por preferência pessoal ou "melhor prática" genérica. Serão discutidas na sprint técnica correspondente.
 
-- Estratégia de autenticação: sessão vs JWT (access/refresh token, expiração, rotação, armazenamento).
-- Fluxo detalhado de verificação de e-mail e recuperação de senha.
 - Estratégia de cache.
 - Estratégia de rate limiting (mecanismo/lib específica).
 - Provedor de serviço de e-mail.

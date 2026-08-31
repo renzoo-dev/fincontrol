@@ -1,0 +1,208 @@
+const jwt = require('jsonwebtoken');
+const prisma = require('../lib/prisma');
+const ApiError = require('../utils/ApiError');
+const { hashPassword, comparePassword } = require('../utils/password');
+const { generateRandomToken, hashToken } = require('../utils/crypto');
+const { sendEmail } = require('../utils/mailer');
+
+const EMAIL_VERIFICATION_EXPIRES_MS = 24 * 60 * 60 * 1000;
+const PASSWORD_RESET_EXPIRES_MS = 60 * 60 * 1000;
+
+const DURATION_UNIT_MS = { s: 1000, m: 60 * 1000, h: 60 * 60 * 1000, d: 24 * 60 * 60 * 1000 };
+
+function parseDurationMs(duration) {
+  const match = /^(\d+)(s|m|h|d)$/.exec(duration);
+
+  if (!match) {
+    throw new Error(`Formato de duração inválido: ${duration}`);
+  }
+
+  return Number(match[1]) * DURATION_UNIT_MS[match[2]];
+}
+
+function sanitizeUser(user) {
+  return {
+    id: user.id,
+    name: user.name,
+    email: user.email,
+    emailVerified: user.emailVerified,
+    createdAt: user.createdAt,
+    updatedAt: user.updatedAt,
+  };
+}
+
+function signAccessToken(userId) {
+  return jwt.sign({ sub: userId }, process.env.JWT_ACCESS_SECRET, {
+    expiresIn: process.env.JWT_ACCESS_EXPIRES_IN,
+  });
+}
+
+async function issueRefreshToken(userId) {
+  const rawToken = generateRandomToken();
+  const expiresAt = new Date(Date.now() + parseDurationMs(process.env.JWT_REFRESH_EXPIRES_IN));
+
+  await prisma.refreshToken.create({
+    data: { userId, tokenHash: hashToken(rawToken), expiresAt },
+  });
+
+  return { rawToken, expiresAt };
+}
+
+async function findActiveRefreshToken(rawToken) {
+  const refreshToken = await prisma.refreshToken.findUnique({
+    where: { tokenHash: hashToken(rawToken) },
+  });
+
+  if (!refreshToken || refreshToken.revokedAt || refreshToken.expiresAt < new Date()) {
+    return null;
+  }
+
+  return refreshToken;
+}
+
+async function findActiveToken(rawToken, type) {
+  const token = await prisma.token.findUnique({ where: { tokenHash: hashToken(rawToken) } });
+
+  if (!token || token.type !== type || token.usedAt || token.expiresAt < new Date()) {
+    return null;
+  }
+
+  return token;
+}
+
+async function register({ name, email, password }) {
+  const passwordHash = await hashPassword(password);
+
+  const user = await prisma.user.create({ data: { name, email, passwordHash } });
+
+  const rawToken = generateRandomToken();
+  const expiresAt = new Date(Date.now() + EMAIL_VERIFICATION_EXPIRES_MS);
+
+  await prisma.token.create({
+    data: { userId: user.id, type: 'EMAIL_VERIFICATION', tokenHash: hashToken(rawToken), expiresAt },
+  });
+
+  await sendEmail({
+    to: user.email,
+    subject: 'Confirme seu e-mail — FinControl',
+    body: `Token de verificação: ${rawToken}`,
+  });
+
+  return sanitizeUser(user);
+}
+
+async function login({ email, password }) {
+  const user = await prisma.user.findFirst({ where: { email, deletedAt: null } });
+
+  if (!user || !(await comparePassword(password, user.passwordHash))) {
+    throw new ApiError(401, 'Credenciais inválidas');
+  }
+
+  const accessToken = signAccessToken(user.id);
+  const { rawToken: refreshToken, expiresAt: refreshTokenExpiresAt } = await issueRefreshToken(user.id);
+
+  return { user: sanitizeUser(user), accessToken, refreshToken, refreshTokenExpiresAt };
+}
+
+async function refresh(rawToken) {
+  const existingToken = await findActiveRefreshToken(rawToken);
+
+  if (!existingToken) {
+    throw new ApiError(401, 'Sessão inválida ou expirada');
+  }
+
+  await prisma.refreshToken.update({
+    where: { id: existingToken.id },
+    data: { revokedAt: new Date() },
+  });
+
+  const accessToken = signAccessToken(existingToken.userId);
+  const { rawToken: newRefreshToken, expiresAt: refreshTokenExpiresAt } = await issueRefreshToken(
+    existingToken.userId,
+  );
+
+  return { accessToken, refreshToken: newRefreshToken, refreshTokenExpiresAt };
+}
+
+async function logout(rawToken) {
+  if (!rawToken) return;
+
+  await prisma.refreshToken.updateMany({
+    where: { tokenHash: hashToken(rawToken), revokedAt: null },
+    data: { revokedAt: new Date() },
+  });
+}
+
+async function getMe(userId) {
+  const user = await prisma.user.findFirst({ where: { id: userId, deletedAt: null } });
+
+  if (!user) {
+    throw new ApiError(401, 'Usuário não encontrado');
+  }
+
+  return sanitizeUser(user);
+}
+
+async function verifyEmail(rawToken) {
+  const token = await findActiveToken(rawToken, 'EMAIL_VERIFICATION');
+
+  if (!token) {
+    throw new ApiError(400, 'Token inválido ou expirado');
+  }
+
+  await prisma.$transaction([
+    prisma.user.update({ where: { id: token.userId }, data: { emailVerified: true } }),
+    prisma.token.update({ where: { id: token.id }, data: { usedAt: new Date() } }),
+  ]);
+}
+
+async function forgotPassword(email) {
+  const user = await prisma.user.findFirst({ where: { email, deletedAt: null } });
+
+  if (!user) {
+    return;
+  }
+
+  const rawToken = generateRandomToken();
+  const expiresAt = new Date(Date.now() + PASSWORD_RESET_EXPIRES_MS);
+
+  await prisma.token.create({
+    data: { userId: user.id, type: 'PASSWORD_RESET', tokenHash: hashToken(rawToken), expiresAt },
+  });
+
+  await sendEmail({
+    to: user.email,
+    subject: 'Recuperação de senha — FinControl',
+    body: `Token de recuperação: ${rawToken}`,
+  });
+}
+
+async function resetPassword({ token: rawToken, password }) {
+  const token = await findActiveToken(rawToken, 'PASSWORD_RESET');
+
+  if (!token) {
+    throw new ApiError(400, 'Token inválido ou expirado');
+  }
+
+  const passwordHash = await hashPassword(password);
+
+  await prisma.$transaction([
+    prisma.user.update({ where: { id: token.userId }, data: { passwordHash } }),
+    prisma.token.update({ where: { id: token.id }, data: { usedAt: new Date() } }),
+    prisma.refreshToken.updateMany({
+      where: { userId: token.userId, revokedAt: null },
+      data: { revokedAt: new Date() },
+    }),
+  ]);
+}
+
+module.exports = {
+  register,
+  login,
+  refresh,
+  logout,
+  getMe,
+  verifyEmail,
+  forgotPassword,
+  resetPassword,
+};
