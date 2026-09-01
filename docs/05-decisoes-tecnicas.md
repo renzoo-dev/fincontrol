@@ -222,10 +222,31 @@ revisitar com uma coluna adicional (nome livre quando bankName="Outro")
 
 **Onde é aplicado:** `backend/src/services/transaction.service.js`, em `createTransaction` e `updateTransaction` (neste último, apenas quando `categoryId` é alterado, recalculando `direction` a partir da nova categoria).
 
+### `GET /categories` — adicionado fora do escopo original da Sprint 06
+
+**Decisão:** foi criado um endpoint `GET /categories` (lista categorias ativas, com filtro opcional `?type=INCOME|EXPENSE`), seguindo o mesmo padrão de camadas de accounts/transactions (`routes` → `controller` → `service`, sem Repository). Esse endpoint **não estava** nas tarefas listadas para a Sprint 06 em `07-plano-de-sprints.md`.
+
+**Por quê:** identificado durante o teste manual do CRUD de transações que não existia nenhuma forma de o frontend obter a lista de categorias (necessária para popular o formulário de receita/despesa, ex: o "Modal de movimentação" previsto na Sprint 09) — `Category` só era consultada internamente em `transaction.service.js` para validar `categoryId`. Nenhuma sprint do plano previa esse endpoint (buscado em todo o arquivo). Por ser uma rota simples, somente leitura, sem regra de negócio nova e sem risco de escopo, foi adicionada de imediato em vez de registrada como pendência para uma sprint futura.
+
+**Onde é aplicado:** `backend/src/routes/category.routes.js`, `backend/src/controllers/category.controller.js`, `backend/src/services/category.service.js`, `backend/src/schemas/category.schema.js`.
+
+### Limitação conhecida: `validate.js` não consegue substituir `req.query` no Express 5
+
+**Problema:** `middlewares/validate.js` faz `req[source] = result.data` depois do `schema.safeParse`. Isso funciona para `body` e `params`, mas não para `query`: no Express 5, `req.query` é definido como getter sem setter (`Object.defineProperty`, sem `set`, em `request.js` do próprio Express). Atribuir a `req.query` não lança erro (o código deste projeto roda em modo não-estrito), mas também não tem efeito nenhum — `req.query` continua sendo o resultado bruto do parsing da query string, e o `result.data` (já validado/coagido pelo Zod) é descartado silenciosamente.
+
+**Por que ainda não quebrou nada:** o único uso atual de `validate(schema, 'query')` é `GET /categories`, cujo schema (`type: z.enum([...]).optional()`) não faz nenhuma coerção — o valor validado é idêntico ao valor bruto (ambos strings). A rejeição de valor inválido (400) continua funcionando normalmente, porque ela acontece antes da tentativa (frustrada) de reatribuição. O problema só aparece quando o schema **transforma** o valor (`z.coerce.number()`, `z.coerce.date()`, `.transform()`): nesse caso o controller receberia a string bruta da query, não o valor já convertido.
+
+**Onde isso vai doer:** Sprint 11 (Histórico e filtros) — paginação (`page`/`limit` como número) e filtro por período (datas) em query params exigem exatamente esse tipo de coerção.
+
+**Correção conhecida (sugestão, ainda não implementada):** não tentar sobrescrever `req.query`. Guardar o resultado validado numa propriedade própria (ex: `req.validatedQuery`) quando `source === 'query'`, e fazer os controllers que dependem de query validada lerem dessa propriedade em vez de `req.query` diretamente. É a correção mais comum adotada pela comunidade para essa limitação do Express 5 — não é peculiaridade do Zod, qualquer lib de validação que tente reatribuir `req.query` inteiro esbarra nela.
+
+**Status:** pendência técnica a resolver antes da Sprint 11.
+
 ## Decisões pendentes
 
 Estas ainda não foram tomadas — devem ser avaliadas conforme o objetivo do projeto e o que o desenvolvedor quer aprender, não por preferência pessoal ou "melhor prática" genérica. Serão discutidas na sprint técnica correspondente.
 
+- Corrigir `middlewares/validate.js` para query params (`req.query` não é sobrescrevível no Express 5) — ver "Limitação conhecida" acima; bloqueia paginação/filtros por data da Sprint 11.
 - Estratégia de cache.
 - Estratégia de rate limiting (mecanismo/lib específica).
 - Provedor de serviço de e-mail.
