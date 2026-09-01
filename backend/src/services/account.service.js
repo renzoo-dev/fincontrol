@@ -94,4 +94,11 @@ async function deactivateAccount(id, userId) {
   await prisma.account.update({ where: { id }, data: { deletedAt: new Date() } });
 }
 
-module.exports = { listAccounts, getAccount, createAccount, updateAccount, deactivateAccount };
+module.exports = {
+  listAccounts,
+  getAccount,
+  createAccount,
+  updateAccount,
+  deactivateAccount,
+  getAccountOwned,
+};
