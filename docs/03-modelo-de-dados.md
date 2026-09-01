@@ -33,8 +33,8 @@ User
 Account
 ├── id
 ├── userId
-├── bankName        (texto livre, ex: "Nubank")
-├── bankImg         (referência de ícone — vem de biblioteca externa, não de tabela própria)
+├── bankName        (lista fixa validada em código — ver backend/src/constants/banks.js e 05-decisoes-tecnicas.md; não é texto livre nem uma tabela `Bank`)
+├── bankImg         (derivado automaticamente pelo backend a partir de bankName — nunca recebido do cliente; slug alinhado à lib @edusites/bancos-brasil, usada no frontend a partir da Sprint 09)
 ├── initialBalance
 ├── createdAt
 ├── updatedAt

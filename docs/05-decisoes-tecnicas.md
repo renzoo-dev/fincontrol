@@ -182,6 +182,38 @@ se o `npm audit` mudar de avaliação.
 
 **Bloqueador para a Sprint 16 (Deploy):** `utils/mailer.js` precisa ser substituído por um provedor real antes de qualquer deploy em produção — o stub lança erro em `NODE_ENV=production` justamente para impedir que isso passe despercebido.
 
+### Sprint 05 — lista fixa de bancos (sem entidade `Bank`)
+
+**Decisão:** `bankName` é validado contra uma lista fixa definida em código
+(`backend/src/constants/banks.js`), não texto livre nem uma tabela `Bank`
+no banco (reafirma a decisão "Sem entidade `Bank`" acima). `bankImg` deixa
+de ser recebido do cliente — é sempre derivado automaticamente pelo
+backend a partir do `bankName` escolhido, usando essa mesma constante.
+
+**Por quê:** com bankName e bankImg como campos independentes recebidos do
+cliente, nada impedia uma inconsistência (ex: bankName="Nubank" com bankImg
+de outro banco). Derivar bankImg a partir de bankName no backend elimina
+essa classe de erro por construção, sem precisar de uma tabela/entidade
+`Bank` — a lista continua sendo um detalhe de código, não de modelo de
+dados.
+
+**Fonte dos slugs de ícone:** os valores de `bankImg` são os slugs
+esperados pelo parâmetro `nome` da função `svgBanco()` da biblioteca
+`@edusites/bancos-brasil`, que será instalada no frontend na Sprint 09.
+Usar os mesmos slugs desde já evita um remapeamento quando a lib for
+integrada.
+
+**Lista inicial (9 bancos + "Outro"):** Nubank, Itaú, Banco do Brasil,
+Bradesco, Santander, Caixa Econômica Federal, Inter, C6 Bank, PicPay, e a
+opção fixa "Outro" (ícone genérico, sem nome livre). Lista pequena e fácil
+de expandir depois editando só o arquivo de constantes — sem migration.
+
+**Trade-off aceito:** um usuário cujo banco não está nos 9 listados só
+pode cadastrar a conta como "Outro" (não digita o nome real do banco).
+Avaliado e aceito para o MVP; se isso se mostrar uma limitação real,
+revisitar com uma coluna adicional (nome livre quando bankName="Outro")
+— não antecipado agora.
+
 ## Decisões pendentes
 
 Estas ainda não foram tomadas — devem ser avaliadas conforme o objetivo do projeto e o que o desenvolvedor quer aprender, não por preferência pessoal ou "melhor prática" genérica. Serão discutidas na sprint técnica correspondente.
