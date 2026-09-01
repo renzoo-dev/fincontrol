@@ -214,6 +214,14 @@ Avaliado e aceito para o MVP; se isso se mostrar uma limitação real,
 revisitar com uma coluna adicional (nome livre quando bankName="Outro")
 — não antecipado agora.
 
+### Sprint 06 — `direction` derivado de `Category.type`
+
+**Decisão:** `Transaction.direction` (`IN`/`OUT`) não é recebido do cliente em `POST /transactions` nem em `PATCH /transactions/:id`. O service busca a `Category` informada (`categoryId`) e deriva `direction` a partir de `Category.type` (`INCOME` → `IN`, `EXPENSE` → `OUT`). Os schemas Zod (`createTransactionSchema`/`updateTransactionSchema`) usam `.strict()` para rejeitar explicitamente qualquer tentativa de enviar `direction` no corpo da requisição.
+
+**Por quê:** mesmo princípio já aplicado na decisão "Status de transação: derivado, não gravado" acima — se `direction` fosse um campo independente enviado pelo cliente, existiriam duas fontes de verdade para a mesma informação (o `direction` enviado e o `Category.type` da categoria escolhida), que poderiam divergir (ex: `categoryId` de uma categoria `EXPENSE` com `direction: "IN"`). RN05 exige compatibilidade entre `Category.type` e o tipo de movimentação, e RN07 exige validar `direction` — derivar `direction` em vez de recebê-lo satisfaz as duas regras por construção: não há como haver incompatibilidade quando existe uma única fonte de verdade (`Category.type`).
+
+**Onde é aplicado:** `backend/src/services/transaction.service.js`, em `createTransaction` e `updateTransaction` (neste último, apenas quando `categoryId` é alterado, recalculando `direction` a partir da nova categoria).
+
 ## Decisões pendentes
 
 Estas ainda não foram tomadas — devem ser avaliadas conforme o objetivo do projeto e o que o desenvolvedor quer aprender, não por preferência pessoal ou "melhor prática" genérica. Serão discutidas na sprint técnica correspondente.
