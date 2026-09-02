@@ -242,6 +242,14 @@ revisitar com uma coluna adicional (nome livre quando bankName="Outro")
 
 **Status:** pendência técnica a resolver antes da Sprint 11.
 
+### Coleção Bruno como ferramenta de apoio ao teste manual
+
+**Decisão:** criada uma coleção Bruno (`backend/bruno/*.bru`, sem instalar `@usebruno/cli`) cobrindo as rotas já implementadas de auth, accounts, transactions e categories, organizada em pastas por recurso na ordem de dependência de teste (`1-auth` → `2-accounts` → `3-transactions` → `4-categories`). Uso via interface desktop do Bruno.
+
+**Por quê:** até aqui os testes manuais eram feitos de forma ad hoc (sem ferramenta registrada); a coleção reduz o retrabalho de montar requisições na mão a cada sessão de teste, principalmente o fluxo de autenticação (`accessToken` é capturado automaticamente da resposta do Login por um script e guardado como variável de ambiente `secret`, para não ficar em texto puro no arquivo).
+
+**Não é** uma decisão de estratégia de testes automatizados — isso continua pendente (ver abaixo). IDs de recursos (`accountId`, `categoryId`, `transactionId`) e tokens de e-mail (`verifyEmailToken`, `resetPasswordToken`) ficam como variáveis de ambiente vazias, preenchidas manualmente pelo desenvolvedor durante o teste — nenhum dado de exemplo fixo foi criado.
+
 ## Decisões pendentes
 
 Estas ainda não foram tomadas — devem ser avaliadas conforme o objetivo do projeto e o que o desenvolvedor quer aprender, não por preferência pessoal ou "melhor prática" genérica. Serão discutidas na sprint técnica correspondente.
