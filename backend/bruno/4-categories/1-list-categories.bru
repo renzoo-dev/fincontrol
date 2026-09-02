@@ -1,0 +1,29 @@
+meta {
+  name: List Categories
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{baseUrl}}/categories
+  body: none
+  auth: bearer
+}
+
+params:query {
+  ~type: INCOME
+}
+
+auth:bearer {
+  token: {{accessToken}}
+}
+
+docs {
+  Somente leitura — não há POST/PATCH/DELETE (categorias vêm de seed,
+  ver `backend/prisma/seed.js`). `type` é opcional (`INCOME` ou
+  `EXPENSE`); o parâmetro de query acima vem desabilitado por padrão
+  (marque a caixa no Bruno para ativá-lo).
+
+  Copie o `id` de uma categoria retornada aqui para a variável de
+  ambiente `categoryId` antes de rodar Create/Update Transaction.
+}

@@ -1,0 +1,20 @@
+meta {
+  name: List Transactions
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{baseUrl}}/transactions
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{accessToken}}
+}
+
+docs {
+  Lista todas as transações do usuário autenticado, ordenadas por `date`
+  desc. Ainda não há filtros de query implementados nesta rota.
+}

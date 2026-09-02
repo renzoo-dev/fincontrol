@@ -1,0 +1,33 @@
+meta {
+  name: Login
+  type: http
+  seq: 3
+}
+
+post {
+  url: {{baseUrl}}/auth/login
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "email": "teste@fincontrol.dev",
+    "password": "senha12345"
+  }
+}
+
+script:post-response {
+  const accessToken = res.body?.data?.accessToken;
+  if (accessToken) {
+    bru.setEnvVar("accessToken", accessToken);
+  }
+}
+
+docs {
+  Além do `accessToken` no corpo da resposta (capturado automaticamente
+  para a variável de ambiente `accessToken` pelo script acima), o backend
+  define um cookie httpOnly `refreshToken` (path `/auth`) — o Bruno
+  mantém esse cookie automaticamente para as próximas requisições no
+  mesmo ambiente.
+}

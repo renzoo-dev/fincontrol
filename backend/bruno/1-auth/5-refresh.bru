@@ -1,0 +1,24 @@
+meta {
+  name: Refresh
+  type: http
+  seq: 5
+}
+
+post {
+  url: {{baseUrl}}/auth/refresh
+  body: none
+  auth: none
+}
+
+script:post-response {
+  const accessToken = res.body?.data?.accessToken;
+  if (accessToken) {
+    bru.setEnvVar("accessToken", accessToken);
+  }
+}
+
+docs {
+  Depende do cookie httpOnly `refreshToken` setado pelo Login. Rotaciona
+  o refresh token (o antigo é revogado) e emite um novo access token,
+  atualizado automaticamente na variável `accessToken`.
+}

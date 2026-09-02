@@ -1,0 +1,27 @@
+meta {
+  name: Register
+  type: http
+  seq: 1
+}
+
+post {
+  url: {{baseUrl}}/auth/register
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "name": "Usuário Teste",
+    "email": "teste@fincontrol.dev",
+    "password": "senha12345"
+  }
+}
+
+docs {
+  Cria o usuário de teste. Não emite token de acesso (isso só acontece no
+  Login). O token de verificação de e-mail é apenas logado no console do
+  backend (stub de e-mail, `utils/mailer.js`) — copie esse token para a
+  variável de ambiente `verifyEmailToken` antes de rodar a próxima
+  requisição.
+}

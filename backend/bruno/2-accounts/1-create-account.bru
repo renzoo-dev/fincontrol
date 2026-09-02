@@ -1,0 +1,36 @@
+meta {
+  name: Create Account
+  type: http
+  seq: 1
+}
+
+post {
+  url: {{baseUrl}}/accounts
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{accessToken}}
+}
+
+body:json {
+  {
+    "bankName": "Nubank",
+    "initialBalance": "1000.00"
+  }
+}
+
+docs {
+  `bankName` aceita apenas a lista fixa definida em
+  `backend/src/constants/banks.js`: Nubank, Itaú, Banco do Brasil,
+  Bradesco, Santander, Caixa Econômica Federal, Inter, C6 Bank, PicPay,
+  Outro. `bankImg` não é aceito no corpo — é sempre derivado no backend a
+  partir do `bankName`.
+
+  `initialBalance` é string monetária (ex: "100" ou "100.50"), não
+  número.
+
+  Copie o `id` da resposta para a variável de ambiente `accountId` antes
+  de rodar as demais requisições desta pasta e as de Transactions.
+}

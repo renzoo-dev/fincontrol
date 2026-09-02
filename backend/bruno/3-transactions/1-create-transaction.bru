@@ -1,0 +1,39 @@
+meta {
+  name: Create Transaction
+  type: http
+  seq: 1
+}
+
+post {
+  url: {{baseUrl}}/transactions
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{accessToken}}
+}
+
+body:json {
+  {
+    "accountId": "{{accountId}}",
+    "categoryId": "{{categoryId}}",
+    "amount": "150.00",
+    "description": "Teste",
+    "date": "2026-09-01"
+  }
+}
+
+docs {
+  Preencha `accountId` (Create Account) e `categoryId` (List Categories)
+  no ambiente antes de rodar.
+
+  Não envie `direction` — o schema é `.strict()` e rejeita o campo com
+  400; `direction` (IN/OUT) é sempre derivado no backend a partir do
+  `Category.type` da categoria escolhida.
+
+  `amount` é string monetária (ex: "100.50") e deve ser maior que zero.
+
+  Copie o `id` da resposta para a variável de ambiente `transactionId`
+  antes de rodar Get/Update/Delete Transaction.
+}

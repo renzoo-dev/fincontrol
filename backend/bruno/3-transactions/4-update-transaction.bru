@@ -1,0 +1,28 @@
+meta {
+  name: Update Transaction
+  type: http
+  seq: 4
+}
+
+patch {
+  url: {{baseUrl}}/transactions/{{transactionId}}
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{accessToken}}
+}
+
+body:json {
+  {
+    "amount": "200.00"
+  }
+}
+
+docs {
+  Campos aceitos: `amount`, `categoryId`, `description`, `date` (todos
+  opcionais, schema `.strict()`). `accountId` não é editável por essa
+  rota. Se `categoryId` mudar, `direction` é recalculado no backend a
+  partir da nova categoria — não envie `direction` manualmente.
+}
