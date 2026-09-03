@@ -1,0 +1,20 @@
+meta {
+  name: Delete Transfer
+  type: http
+  seq: 4
+}
+
+delete {
+  url: {{baseUrl}}/transfers/{{transferId}}
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{accessToken}}
+}
+
+docs {
+  Soft delete das duas pernas juntas (marca `deletedAt` nas duas), não
+  remove os registros do banco.
+}

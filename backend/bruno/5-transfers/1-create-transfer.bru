@@ -1,0 +1,41 @@
+meta {
+  name: Create Transfer
+  type: http
+  seq: 1
+}
+
+post {
+  url: {{baseUrl}}/transfers
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{accessToken}}
+}
+
+body:json {
+  {
+    "fromAccountId": "{{accountId}}",
+    "toAccountId": "{{destinationAccountId}}",
+    "amount": "150.00",
+    "description": "Teste",
+    "date": "2026-09-01"
+  }
+}
+
+docs {
+  Preencha `accountId` e `destinationAccountId` (Create Account, rodado
+  duas vezes) no ambiente antes de rodar — as duas contas devem ser do
+  mesmo usuário autenticado e diferentes entre si (RN04).
+
+  Não há `categoryId` — transferência nunca tem categoria (RN05). O
+  schema é `.strict()` e rejeita qualquer campo fora de
+  `fromAccountId`/`toAccountId`/`amount`/`description`/`date`.
+
+  A resposta é um array com as duas `Transaction`s criadas (perna `OUT`
+  na origem, perna `IN` no destino), ligadas pelo mesmo `transferId` —
+  não existe entidade `Transfer` própria (RN08). Copie o `transferId` de
+  qualquer uma das duas para a variável de ambiente `transferId` antes
+  de rodar Get/Update/Delete Transfer.
+}
