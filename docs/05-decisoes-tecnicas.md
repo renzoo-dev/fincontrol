@@ -244,11 +244,37 @@ revisitar com uma coluna adicional (nome livre quando bankName="Outro")
 
 ### Coleção Bruno como ferramenta de apoio ao teste manual
 
-**Decisão:** criada uma coleção Bruno (`backend/bruno/*.bru`, sem instalar `@usebruno/cli`) cobrindo as rotas já implementadas de auth, accounts, transactions e categories, organizada em pastas por recurso na ordem de dependência de teste (`1-auth` → `2-accounts` → `3-transactions` → `4-categories`). Uso via interface desktop do Bruno.
+**Decisão:** criada uma coleção Bruno (`backend/bruno/*.bru`, sem instalar `@usebruno/cli`) cobrindo as rotas já implementadas de auth, accounts, transactions e categories, organizada em pastas por recurso na ordem de dependência de teste (`1-auth` → `2-accounts` → `3-transactions` → `4-categories`). Uso via interface desktop do Bruno. A pasta `5-transfers` foi adicionada na Sprint 07, com as variáveis de ambiente `destinationAccountId` e `transferId`.
 
 **Por quê:** até aqui os testes manuais eram feitos de forma ad hoc (sem ferramenta registrada); a coleção reduz o retrabalho de montar requisições na mão a cada sessão de teste, principalmente o fluxo de autenticação (`accessToken` é capturado automaticamente da resposta do Login por um script e guardado como variável de ambiente `secret`, para não ficar em texto puro no arquivo).
 
-**Não é** uma decisão de estratégia de testes automatizados — isso continua pendente (ver abaixo). IDs de recursos (`accountId`, `categoryId`, `transactionId`) e tokens de e-mail (`verifyEmailToken`, `resetPasswordToken`) ficam como variáveis de ambiente vazias, preenchidas manualmente pelo desenvolvedor durante o teste — nenhum dado de exemplo fixo foi criado.
+**Não é** uma decisão de estratégia de testes automatizados — isso continua pendente (ver abaixo). IDs de recursos (`accountId`, `destinationAccountId`, `categoryId`, `transactionId`, `transferId`) e tokens de e-mail (`verifyEmailToken`, `resetPasswordToken`) ficam como variáveis de ambiente vazias, preenchidas manualmente pelo desenvolvedor durante o teste — nenhum dado de exemplo fixo foi criado.
+
+### Sprint 07 — Transferências
+
+**Decisão: recurso próprio `/transfers`, não uma ação dentro de `/transactions`.** `backend/src/routes/transfer.routes.js`, `transfer.controller.js`, `transfer.service.js` e `transfer.schema.js` seguem o mesmo padrão de camadas já usado por accounts/transactions/categories (routes → controller → service, sem Repository).
+
+**Por quê:** `POST /transactions` já tem um schema `.strict()` com `categoryId` obrigatório; misturar os dois formatos de payload (receita/despesa vs. transferência) na mesma rota exigiria uma união condicional no schema e no controller. Um recurso próprio mantém cada schema simples e reflete RN10 ("transferência é tratada como operação única na edição/exclusão").
+
+**Decisão: a resposta de `POST`/`GET`/`PATCH /transfers` é um array com as duas `Transaction`s** (perna `OUT` e perna `IN`), reaproveitando `sanitizeTransaction` (agora exportada por `transaction.service.js`). Não se cria nenhum objeto composto que simule uma entidade `Transfer`.
+
+**Por quê:** coerente com a decisão já registrada acima ("Sem entidade `Transfer`") — se essa entidade não existe no modelo de dados, também não deveria existir só na camada HTTP como uma forma sintética. É também o mesmo formato que o cliente já recebe em `GET /transactions` para cada perna individualmente.
+
+**Decisão: `PATCH /transfers/:transferId` aceita trocar `fromAccountId`/`toAccountId`**, além de `amount`/`description`/`date` — não é necessário excluir e recriar a transferência para corrigir a conta envolvida. `transfer.service.js#updateTransfer` recalcula `fromAccountId`/`toAccountId` efetivos (valor novo do payload ou o atual da perna), revalida RN04 (origem ≠ destino) contra o valor final, valida posse (RN12) de qualquer conta nova informada, e reescreve as duas pernas juntas dentro de `prisma.$transaction([...])` mesmo que só uma delas tenha mudado de conta — evita que a perna não alterada fique com um par inconsistente.
+
+**Decisão: `GET /transfers/:transferId` foi adicionado**, fora das tarefas literais da Sprint 07 em `07-plano-de-sprints.md`. Mesmo raciocínio já usado para o `GET /categories` da Sprint 06: leitura simples, sem regra de negócio nova, resolve a necessidade real de buscar os dados atuais de uma transferência antes de editar.
+
+**Decisão: `transferId` é gerado com `crypto.randomUUID()` (UUID v4), não com o `uuid(7)` usado nas primary keys.** `transferId` não é chave primária de nenhuma tabela — é só um valor de correlação repetido nas duas linhas. A ordenação temporal que o UUID v7 otimiza (localidade de índice B-tree para inserção) já é resolvida pelos próprios `id`s (PK) de cada `Transaction`; não há necessidade real de v7 aqui, e `crypto.randomUUID()` já está disponível nativamente, sem nova dependência.
+
+**Decisão: `money`/`description`/`date` foram extraídos de `transaction.schema.js` para `backend/src/schemas/common.schema.js`**, reaproveitados por `transfer.schema.js`. `transaction.schema.js` passou a importar os três em vez de defini-los localmente, sem mudança de comportamento.
+
+**Por quê:** é duplicação real (mesmo regex de dinheiro, mesmo limite de descrição, mesma coerção de data) surgindo pela 2ª vez — não é abstração especulativa. `categoryId`, específico de receita/despesa, permanece local a `transaction.schema.js`. O `money` de `account.schema.js` (que aceita `0`, diferente do de `common.schema.js`, que exige `> 0`) não foi tocado — são regras diferentes (RN01 vs. RN07), não a mesma duplicação.
+
+**Atomicidade (RN08):** implementada com `prisma.$transaction([...])` na forma array, mesmo padrão já usado em `auth.service.js` (`verifyEmail`, `resetPassword`) — não foi necessário introduzir a forma "interativa" (`async (tx) => {}`), porque as duas pernas de uma transferência não dependem uma da outra para serem escritas (só dependem das validações de conta feitas antes, fora da transação). Testado manualmente forçando uma violação de foreign key na segunda escrita do array (accountId inexistente) e confirmando que a primeira também não persiste.
+
+**Risco conhecido:** `errorHandler.js` não mapeia violação de CHECK constraint do Postgres nem `P2025`/`P2003` (só mapeia `P2002`, único — TODO já existente no arquivo, anterior a esta sprint). Mitigado por validar tudo (posse das contas, RN04) antes de montar o array do `$transaction` — a única forma de falha dentro da transação passa a ser uma queda de conexão real com o banco, e um 500 genérico é aceitável nesse caso. Não corrigido nesta sprint (fora de escopo).
+
+**Onde é aplicado:** `backend/src/services/transfer.service.js`, `backend/src/controllers/transfer.controller.js`, `backend/src/routes/transfer.routes.js`, `backend/src/schemas/transfer.schema.js`, `backend/src/schemas/common.schema.js`. Sem mudança em `schema.prisma`, sem migration nova (campo `transferId` e CHECK constraints já existiam desde a Sprint 02), sem mudança em `account.service.js` (o cálculo de saldo — `getBalancesByAccountId` — já soma/subtrai `IN`/`OUT` de qualquer `Transaction`, incluindo pernas de transferência, sem precisar distinguir `categoryId`/`transferId`).
 
 ## Decisões pendentes
 
