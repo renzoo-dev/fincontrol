@@ -97,4 +97,11 @@ async function deleteTransaction(id, userId) {
   await prisma.transaction.update({ where: { id }, data: { deletedAt: new Date() } });
 }
 
-module.exports = { listTransactions, getTransaction, createTransaction, updateTransaction, deleteTransaction };
+module.exports = {
+  listTransactions,
+  getTransaction,
+  createTransaction,
+  updateTransaction,
+  deleteTransaction,
+  sanitizeTransaction,
+};

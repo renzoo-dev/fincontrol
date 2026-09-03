@@ -1,0 +1,29 @@
+meta {
+  name: Update Transfer
+  type: http
+  seq: 3
+}
+
+patch {
+  url: {{baseUrl}}/transfers/{{transferId}}
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{accessToken}}
+}
+
+body:json {
+  {
+    "amount": "200.00"
+  }
+}
+
+docs {
+  Campos aceitos: `fromAccountId`, `toAccountId`, `amount`,
+  `description`, `date` (todos opcionais, schema `.strict()`). As duas
+  pernas são atualizadas juntas (RN10) — trocar só `toAccountId`, por
+  exemplo, mantém `fromAccountId` como está e revalida RN04
+  (origem ≠ destino) contra o valor final.
+}

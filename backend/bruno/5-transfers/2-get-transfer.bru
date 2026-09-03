@@ -1,0 +1,21 @@
+meta {
+  name: Get Transfer
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{baseUrl}}/transfers/{{transferId}}
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{accessToken}}
+}
+
+docs {
+  Devolve as duas `Transaction`s (perna `OUT` e perna `IN`) ligadas por
+  `transferId`. 404 se qualquer uma das duas não pertencer ao usuário
+  autenticado (RN12) ou não existir.
+}
