@@ -14,3 +14,7 @@ backend/src/generated/prisma/
 # OS / editor
 .DS_Store
 *.log
+
+# AI agents
+.agents/skills/
+.claude/skills/apple-design
