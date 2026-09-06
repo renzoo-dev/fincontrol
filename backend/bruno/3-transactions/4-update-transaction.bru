@@ -25,4 +25,9 @@ docs {
   opcionais, schema `.strict()`). `accountId` não é editável por essa
   rota. Se `categoryId` mudar, `direction` é recalculado no backend a
   partir da nova categoria — não envie `direction` manualmente.
+
+  `date` aceita apenas "YYYY-MM-DD". Mudar a `date` é também a forma de
+  testar a virada programada/realizada sem nenhum job: o `status` da
+  transação e o `currentBalance` da conta refletem o novo dia já na
+  próxima consulta.
 }

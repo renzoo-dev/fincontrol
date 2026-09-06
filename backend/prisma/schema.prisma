@@ -111,7 +111,9 @@ model Transaction {
   amount      Decimal   @db.Decimal(14, 2)
   direction   TransactionDirection
   description String?
-  date        DateTime
+  // RN09: data financeira do evento é um dia do calendário, não um instante —
+  // DATE puro. O corte "programada vs. realizada" fica em src/utils/date.js.
+  date        DateTime  @db.Date
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
   deletedAt   DateTime?

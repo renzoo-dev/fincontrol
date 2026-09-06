@@ -22,4 +22,14 @@ const updateTransactionSchema = z
   })
   .strict();
 
-module.exports = { createTransactionSchema, updateTransactionSchema };
+// RN09: `status` não é uma coluna — o service traduz esse filtro para uma
+// condição sobre `date`. Enum sem coerção de propósito: a limitação conhecida
+// do Express 5 (`req.query` não é sobrescrevível — ver docs/05-decisoes-tecnicas.md)
+// só quebra quando o schema transforma o valor.
+const listTransactionsQuerySchema = z
+  .object({
+    status: z.enum(['SCHEDULED', 'COMPLETED'], { message: 'Status inválido' }).optional(),
+  })
+  .strict();
+
+module.exports = { createTransactionSchema, updateTransactionSchema, listTransactionsQuerySchema };

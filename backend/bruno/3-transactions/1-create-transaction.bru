@@ -34,6 +34,11 @@ docs {
 
   `amount` é string monetária (ex: "100.50") e deve ser maior que zero.
 
+  `date` aceita **apenas** o formato "YYYY-MM-DD" (data pura, sem hora) —
+  um timestamp completo é rejeitado com 400. Datas futuras são
+  permitidas: a transação nasce `SCHEDULED` e só entra no saldo quando o
+  dia chegar (RN09).
+
   Copie o `id` da resposta para a variável de ambiente `transactionId`
   antes de rodar Get/Update/Delete Transaction.
 }

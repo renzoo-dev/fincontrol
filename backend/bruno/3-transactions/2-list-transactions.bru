@@ -16,5 +16,13 @@ auth:bearer {
 
 docs {
   Lista todas as transações do usuário autenticado, ordenadas por `date`
-  desc. Ainda não há filtros de query implementados nesta rota.
+  desc.
+
+  Cada transação traz `status` (`SCHEDULED` | `COMPLETED`), derivado na
+  leitura comparando `date` com o dia atual no fuso do sistema — não é
+  uma coluna do banco (RN09).
+
+  Filtro opcional `?status=SCHEDULED|COMPLETED` — ver a request
+  "List Scheduled Transactions". Filtros de período, ordenação e
+  paginação ficam para a Sprint 11.
 }

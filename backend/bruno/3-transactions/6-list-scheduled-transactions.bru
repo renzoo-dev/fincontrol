@@ -1,0 +1,36 @@
+meta {
+  name: List Scheduled Transactions
+  type: http
+  seq: 6
+}
+
+get {
+  url: {{baseUrl}}/transactions?status=SCHEDULED
+  body: none
+  auth: bearer
+}
+
+params:query {
+  status: SCHEDULED
+}
+
+auth:bearer {
+  token: {{accessToken}}
+}
+
+docs {
+  RN09 — próximas movimentações programadas: transações com `date`
+  posterior a hoje, em ordem **ascendente** (a mais próxima primeiro).
+
+  `status` não é uma coluna do banco. O service traduz o filtro para uma
+  condição sobre `date`, usando o mesmo corte (fuso `America/Sao_Paulo`)
+  que decide o que entra no saldo — por isso saldo e `status` nunca
+  discordam entre si.
+
+  Valores aceitos: `SCHEDULED` e `COMPLETED`. Qualquer outro valor, ou
+  um parâmetro desconhecido, retorna 400 (o schema é `.strict()`).
+
+  Para ver a virada sem nenhum job: rode Update Transaction mudando a
+  `date` de uma programada para hoje e liste de novo — ela sai daqui,
+  vira `COMPLETED` e passa a contar no `currentBalance` da conta.
+}
