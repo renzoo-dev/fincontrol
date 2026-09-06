@@ -112,3 +112,4 @@ A modelagem física foi feita em `backend/prisma/schema.prisma`. Decisões e jus
 - Enums: `CategoryType` (`INCOME`/`EXPENSE`), `TransactionDirection` (`IN`/`OUT`).
 - Check constraints (`amount > 0`, `initialBalance >= 0`, XOR entre `categoryId`/`transferId`): aplicados via SQL manual na migration, pois o Prisma não suporta `@@check` declarativo.
 - Índices: um `@@index` em cada FK (`Account.userId`, `Transaction.accountId`, `Transaction.categoryId`, `Transaction.transferId`) e em `Transaction.date`.
+- `Transaction.date`: `DATE` (data pura, sem hora) — alterado na Sprint 08. É a data financeira do evento, um dia do calendário; "programada vs. realizada" é derivado comparando esse dia com o dia atual no fuso `America/Sao_Paulo` (ver `05-decisoes-tecnicas.md`). `createdAt` continua sendo `TIMESTAMP` e é quem registra o instante do cadastro.

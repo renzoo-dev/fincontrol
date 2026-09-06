@@ -276,6 +276,38 @@ revisitar com uma coluna adicional (nome livre quando bankName="Outro")
 
 **Onde é aplicado:** `backend/src/services/transfer.service.js`, `backend/src/controllers/transfer.controller.js`, `backend/src/routes/transfer.routes.js`, `backend/src/schemas/transfer.schema.js`, `backend/src/schemas/common.schema.js`. Sem mudança em `schema.prisma`, sem migration nova (campo `transferId` e CHECK constraints já existiam desde a Sprint 02), sem mudança em `account.service.js` (o cálculo de saldo — `getBalancesByAccountId` — já soma/subtrai `IN`/`OUT` de qualquer `Transaction`, incluindo pernas de transferência, sem precisar distinguir `categoryId`/`transferId`).
 
+### Sprint 08 — Transações programadas
+
+**Decisão: o fuso horário do sistema é `America/Sao_Paulo`, fixo e explícito** (`APP_TIMEZONE` no `.env`, com esse valor como padrão em `backend/src/utils/date.js`).
+
+**Por quê:** o corte "programada vs. realizada" precisa de uma noção de "hoje", e essa noção não pode depender do relógio do servidor (produção roda em UTC) nem do fuso do cliente. Sem isso, o mesmo dado responderia coisas diferentes dependendo de onde a aplicação está hospedada.
+
+**Decisão: `Transaction.date` passou de `TIMESTAMP(3)` para `DATE`** (migration `20260905181023_transaction_date_as_date`), e o schema Zod passou a aceitar **apenas** `"YYYY-MM-DD"` (`z.iso.date()` em `common.schema.js`, convertendo para meia-noite UTC), rejeitando timestamp completo.
+
+**Por quê — o bug que isso corrige:** `date` é a *data financeira do evento* (RN09), um dia do calendário, não um instante. Como `TIMESTAMP` comparado com `new Date()`, uma transação enviada como `"2026-09-15"` era gravada em `2026-09-15T00:00:00Z` e passava a contar como realizada assim que o **instante** UTC a alcançasse — ou seja, a partir das 21h do dia 14 no horário de Brasília. Um usuário que programasse uma despesa para amanhã, à noite, via o saldo cair no mesmo dia. Erro de um dia inteiro, exatamente no cálculo de saldo.
+
+**Alternativas avaliadas:** (a) manter `TIMESTAMP` e mover o corte para o fim do dia local — sem migration, mas o valor gravado continuaria ambíguo (o cliente ainda poderia enviar hora, e registros antigos ficariam em meia-noite UTC); (b) assumir UTC como fuso do sistema e documentar — nenhuma mudança de código, mas mantém o erro de borda, inaceitável num app financeiro pessoal brasileiro.
+
+**Trade-off aceito:** não é possível registrar a hora de uma movimentação. Não há regra de negócio que precise disso hoje — RN09 fala em dia, e o extrato é organizado por dia. Se surgir necessidade real (ex: duas transações no mesmo dia cuja ordem importa), `createdAt` já registra o instante do cadastro.
+
+**Decisão: `status` (`SCHEDULED` | `COMPLETED`) é derivado na leitura, dentro de `sanitizeTransaction`.** Nomes em inglês/maiúsculas como os enums já existentes (`INCOME`/`EXPENSE`, `IN`/`OUT`); mensagens de erro seguem em português. `sanitizeTransaction(transaction, today = getToday())` recebe `today` como parâmetro com valor padrão: a listagem passa uma única referência para a resposta inteira (todas as linhas avaliadas contra o mesmo dia), e os pontos de chamada de `transfer.service.js` não precisaram mudar.
+
+**Decisão: `backend/src/utils/date.js` é a única implementação do corte.** Expõe `getToday()` (dia atual no fuso do sistema, como `Date` em meia-noite UTC) e `toDateString()` (`Date` → `"YYYY-MM-DD"`), usando `Intl.DateTimeFormat` nativo — **sem biblioteca nova** (`date-fns-tz`, `luxon` etc. não foram necessárias).
+
+**Por quê como módulo próprio:** a mesma regra é consumida por três lugares — o cálculo de saldo (`account.service.js#getBalancesByAccountId`, que trocou `date: { lte: new Date() }` por `date: { lte: getToday() }`), a derivação de `status` e o filtro da listagem. Se essas três divergissem, o saldo e o `status` exposto na API passariam a discordar entre si (uma transação apareceria como realizada e ainda assim fora do saldo). Não é abstração especulativa: é duplicação real de uma regra crítica, mesmo critério já aplicado em `common.schema.js` na Sprint 07.
+
+**Decisão: filtro `GET /transactions?status=SCHEDULED|COMPLETED`, não uma rota `/transactions/upcoming`.** O service traduz o filtro para uma condição sobre `date` (`gt today` / `lte today`) — nunca para uma coluna. Programadas saem em ordem **ascendente** (a mais próxima primeiro, que é o que "próximas movimentações" significa); o resto continua `desc`.
+
+**Por quê:** não cria rota nova, não conflita com `GET /:id` (que precisaria vir depois de um `/upcoming` literal), e a Sprint 10 consome o mesmo endpoint para o bloco "próximas movimentações programadas" do dashboard.
+
+**`listTransactionsQuerySchema` não faz coerção de propósito.** A limitação conhecida do Express 5 (`req.query` não é sobrescrevível — ver acima) só quebra quando o schema **transforma** o valor; um `z.enum` devolve a mesma string que já estava em `req.query`. A rejeição de valor inválido (400) continua funcionando normalmente. A correção do `validate.js` permanece como pendência para antes da Sprint 11.
+
+**Sobre a migration:** o SQL foi escrito à mão (`ALTER TABLE "Transaction" ALTER COLUMN "date" SET DATA TYPE DATE`) e aplicado com `prisma migrate deploy`, porque o usuário `fincontrol` do Postgres local não tem permissão para criar o *shadow database* que o `prisma migrate dev` exige (erro `P3014`). `ALTER COLUMN` (em vez de recriar a tabela) preserva os CHECK constraints que só existem no banco — verificado depois de aplicar: `Transaction_amount_check` e `Transaction_category_xor_transfer_check` continuam presentes.
+
+**Pendência de ambiente:** para voltar a usar `prisma migrate dev` normalmente nas próximas sprints, o papel do Postgres precisa de permissão para criar bancos (`ALTER ROLE fincontrol CREATEDB`, rodado por um superusuário). Enquanto isso não for feito, toda migration terá que ser escrita à mão e aplicada com `migrate deploy`.
+
+**Onde é aplicado:** `backend/src/utils/date.js` (novo), `backend/src/schemas/common.schema.js`, `backend/src/schemas/transaction.schema.js`, `backend/src/services/transaction.service.js`, `backend/src/services/account.service.js`, `backend/src/controllers/transaction.controller.js`, `backend/src/routes/transaction.routes.js`, `backend/prisma/schema.prisma` + migration, `backend/.env.example`. Sem mudança em `transfer.service.js` (herda `status` e o novo formato de data via `sanitizeTransaction` e `common.schema.js`).
+
 ## Decisões pendentes
 
 Estas ainda não foram tomadas — devem ser avaliadas conforme o objetivo do projeto e o que o desenvolvedor quer aprender, não por preferência pessoal ou "melhor prática" genérica. Serão discutidas na sprint técnica correspondente.
