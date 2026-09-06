@@ -1,8 +1,12 @@
 const prisma = require('../lib/prisma');
 const ApiError = require('../utils/ApiError');
+const { getToday, toDateString } = require('../utils/date');
 const { getAccountOwned } = require('./account.service');
 
-function sanitizeTransaction(transaction) {
+// RN09: `status` é derivado na leitura, nunca gravado. `today` é parâmetro (com
+// padrão) para que uma listagem inteira seja avaliada contra a mesma referência
+// — e para que os pontos de chamada de transfer.service.js não precisem mudar.
+function sanitizeTransaction(transaction, today = getToday()) {
   return {
     id: transaction.id,
     accountId: transaction.accountId,
@@ -11,7 +15,8 @@ function sanitizeTransaction(transaction) {
     amount: transaction.amount,
     direction: transaction.direction,
     description: transaction.description,
-    date: transaction.date,
+    date: toDateString(transaction.date),
+    status: transaction.date > today ? 'SCHEDULED' : 'COMPLETED',
     createdAt: transaction.createdAt,
     updatedAt: transaction.updatedAt,
   };
@@ -42,13 +47,27 @@ async function getTransactionOwned(id, userId) {
   return transaction;
 }
 
-async function listTransactions(userId) {
+// RN09: o filtro `status` vira uma condição sobre `date` — não existe coluna
+// `status` para consultar. Programadas saem em ordem ascendente (a mais próxima
+// primeiro), que é o que "próximas movimentações" significa.
+async function listTransactions(userId, { status } = {}) {
+  const today = getToday();
+
+  const dateFilter = {
+    SCHEDULED: { gt: today },
+    COMPLETED: { lte: today },
+  }[status];
+
   const transactions = await prisma.transaction.findMany({
-    where: { deletedAt: null, account: { userId, deletedAt: null } },
-    orderBy: { date: 'desc' },
+    where: {
+      deletedAt: null,
+      account: { userId, deletedAt: null },
+      ...(dateFilter && { date: dateFilter }),
+    },
+    orderBy: { date: status === 'SCHEDULED' ? 'asc' : 'desc' },
   });
 
-  return transactions.map(sanitizeTransaction);
+  return transactions.map((transaction) => sanitizeTransaction(transaction, today));
 }
 
 async function getTransaction(id, userId) {

@@ -2,7 +2,9 @@ const transactionService = require('../services/transaction.service');
 const { sendSuccess } = require('../utils/response');
 
 async function list(req, res) {
-  const transactions = await transactionService.listTransactions(req.user.id);
+  const transactions = await transactionService.listTransactions(req.user.id, {
+    status: req.query.status,
+  });
   sendSuccess(res, transactions);
 }
 

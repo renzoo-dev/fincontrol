@@ -1,6 +1,7 @@
 const prisma = require('../lib/prisma');
 const { Prisma } = require('../generated/prisma/client.ts');
 const ApiError = require('../utils/ApiError');
+const { getToday } = require('../utils/date');
 const { getBankIcon } = require('../constants/banks');
 
 function sanitizeAccount(account, currentBalance) {
@@ -15,15 +16,17 @@ function sanitizeAccount(account, currentBalance) {
   };
 }
 
-// RN02 + RN09: soma receitas/despesas/transferências realizadas (date <= agora,
+// RN02 + RN09: soma receitas/despesas/transferências já realizadas (date <= hoje,
 // deletedAt nulo) por conta, numa única query independente da quantidade de contas.
+// O corte vem de utils/date.js — a mesma função que deriva o `status` exposto em
+// transaction.service.js, para que saldo e status nunca discordem.
 async function getBalancesByAccountId(accountIds) {
   const groups = await prisma.transaction.groupBy({
     by: ['accountId', 'direction'],
     where: {
       accountId: { in: accountIds },
       deletedAt: null,
-      date: { lte: new Date() },
+      date: { lte: getToday() },
     },
     _sum: { amount: true },
   });
