@@ -28,6 +28,10 @@ export default [
       ...react.configs.recommended.rules,
       ...reactHooks.configs.recommended.rules,
       'react/react-in-jsx-scope': 'off',
+      // Projeto em JavaScript sem PropTypes: a regra dispararia em todo componente
+      // que recebe props (ex.: AuthProvider). Adotar o pacote prop-types só para
+      // silenciá-la seria uma dependência de runtime sem problema real a resolver.
+      'react/prop-types': 'off',
     },
   },
   prettier,
