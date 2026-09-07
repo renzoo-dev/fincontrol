@@ -308,6 +308,113 @@ revisitar com uma coluna adicional (nome livre quando bankName="Outro")
 
 **Onde é aplicado:** `backend/src/utils/date.js` (novo), `backend/src/schemas/common.schema.js`, `backend/src/schemas/transaction.schema.js`, `backend/src/services/transaction.service.js`, `backend/src/services/account.service.js`, `backend/src/controllers/transaction.controller.js`, `backend/src/routes/transaction.routes.js`, `backend/prisma/schema.prisma` + migration, `backend/.env.example`. Sem mudança em `transfer.service.js` (herda `status` e o novo formato de data via `sanitizeTransaction` e `common.schema.js`).
 
+### Sprint 09 — Frontend base
+
+**Estilo: Tailwind CSS v4 + shadcn/ui (`style: radix-vega`, preset Custom, base Radix).**
+
+**Por quê:** o shadcn não é dependência opaca — o CLI **copia o código-fonte** de cada componente para `frontend/src/components/ui/`, versionado e editável. Radix foi escolhido entre as três bases oferecidas (`base`, `radix`, `aria`) por ter material de estudo muito mais abundante, o que importa mais aqui do que diferenças técnicas marginais entre elas.
+
+**Consequências de configuração:** Tailwind v4 não tem `tailwind.config.js` — a configuração é CSS-first (`@import 'tailwindcss'` + `@theme` em `src/index.css`). O alias `@ → ./src` existe em dois lugares com finalidades diferentes: `resolve.alias` no `vite.config.js` (resolve em build/runtime) e `jsconfig.json` (editor e detecção de projeto JS pelo CLI do shadcn). A fonte Inter é auto-hospedada via `@fontsource-variable/inter`, sem CDN externa.
+
+**Tema neutro de propósito.** Os tokens gerados são todos sem croma (`oklch(x 0 0)`), exceto `--destructive`. A paleta e a tipografia expressivas são decisão da **Sprint 14**; aqui só existe a camada de tokens correta para não ser jogada fora depois.
+
+**`react/prop-types` desligado no ESLint.** A regra vem no preset do `eslint-plugin-react` e dispara em todo componente que recebe props. Instalar o pacote `prop-types` só para silenciá-la seria dependência de runtime sem problema real a resolver.
+
+**`form` não existe no registro `radix-vega` — o equivalente é `field`.** O CLI sai em silêncio (sem erro) ao pedir um item inexistente. `field` expõe `Field`, `FieldLabel`, `FieldError`, `FieldGroup` etc., sem embutir o `Controller` do react-hook-form: a ligação com o RHF fica explícita no nosso código, via `register()`.
+
+---
+
+**Sessão: access token só em memória; refresh via cookie `httpOnly`.**
+
+Fecha a lacuna que `06-seguranca.md` deixara aberta ("forma de armazenamento no cliente" — a definir). O token vive numa variável de escopo de módulo em `frontend/src/lib/api.js`, não em `localStorage` (legível por qualquer script, roubável via XSS) e nem em state do React (ele muda a cada 15 min e nada na tela depende do seu valor; quem é state é o `user`). A sessão sobrevive ao reload porque o `AuthContext` faz bootstrap com `POST /auth/refresh` no mount.
+
+**Renovação com *single-flight* (coalescência de requisições) — obrigatória, não otimização.**
+
+`auth.service.js#refresh` faz rotação single-use: revoga o refresh token **antes** de emitir o novo. Um mesmo token só pode ser trocado uma vez. Se N requisições expirarem juntas e cada uma chamar `/auth/refresh`, todas mandam o mesmo cookie: a primeira troca, as outras N−1 levam 401 e derrubam a sessão do usuário — de forma **intermitente**, porque é uma corrida.
+
+A correção é guardar a Promise do refresh em voo (`refreshPromise`) e devolvê-la aos chamadores seguintes em vez de disparar uma chamada nova. Uma Promise já é, por construção, "um cálculo com vários interessados"; reaproveitar a referência *é* a fila. O `finally` que zera a variável é essencial — sem ele a expiração seguinte reusaria um resultado velho e a sessão nunca mais renovaria.
+
+Isso também resolve o `<StrictMode>`, que em desenvolvimento executa os efeitos duas vezes e faria o bootstrap chamar `/auth/refresh` duas vezes, deslogando a cada reload — um bug que só apareceria em dev e pareceria culpa do backend.
+
+**`skipAuthRefresh` em `login`/`register`/`logout`.** Um 401 nessas rotas é "credenciais inválidas", não token expirado. Sem a exceção, o cliente tentaria renovar, o refresh falharia (usuário anônimo) e o formulário exibiria "Sessão inválida ou expirada" em vez da mensagem correta.
+
+**Formulários: `react-hook-form` + `zod` + `@hookform/resolvers`.** Mesmo major de `zod` do backend (`^4.5.4`), então os schemas do cliente espelham os de `auth.schema.js` sem divergência de sintaxe. A validação do cliente é conveniência; a que vale continua sendo a do backend (`06-seguranca.md`).
+
+**Data fetching: `fetch` + hooks próprios, sem TanStack Query.** Escolhido para o desenvolvedor entender o caminho requisição→estado→tela por inteiro. **Consequência aceita:** cache, revalidação e invalidação após mutação ficam manuais — revisitar na Sprint 10/11 se virar problema real.
+
+---
+
+**Ícones de banco: 9 ícones extraídos, sem instalar `@edusites/bancos-brasil`.**
+
+**Isto revisa a decisão da Sprint 05**, que registrava a instalação da lib no frontend nesta sprint. Motivos apurados no código-fonte do pacote (versão 1.2.0):
+
+- `src/index.js` reexporta estaticamente `src/SvgBanco.js`, que faz `import { defineComponent, ref, watchEffect, h } from 'vue'` — e o `package.json` da lib **não declara `vue`** em `dependencies` nem `peerDependencies`. Importar o pacote num projeto React exige resolver Vue.
+- O escape natural (importar `src/core.js`, que não toca em Vue) está bloqueado pelo mapa `exports: { ".": "./src/index.js" }`.
+- `core.js` importa estaticamente `icones.js`: **111 KB** com os 41 bancos num único objeto, sem tree-shaking possível. Usamos 9.
+
+**O que continua válido da Sprint 05:** os slugs. Os 9 de `backend/src/constants/banks.js` existem todos na lib, e `outro` de fato não existe — como o comentário do próprio arquivo já antecipava. **Nenhuma mudança no backend.**
+
+**Correção de premissa:** `svgBanco()` é **síncrona**. O README mostra `await`/`.then()`, mas a função retorna string diretamente. Portanto o `BankIcon` não precisa de `useState`/`useEffect`.
+
+**Como ficou:** `frontend/src/lib/bankIcons.js` guarda, por banco, as cores de marca e os caminhos SVG (21 `path`s, 27 KB de dados — 75,7% menos que os 111 KB da lib). `frontend/src/components/BankIcon.jsx` reproduz a composição original em **JSX real** (fundo arredondado em 15% do lado + glifo a 70%, centralizado), sem `dangerouslySetInnerHTML`, e com o tamanho controlado por `className` em vez de uma prop em pixels. Slug desconhecido e `"outro"` caem num ícone genérico do Lucide sobre tokens do tema.
+
+**Licença:** a lib é MIT, que exige reproduzir o aviso de copyright **e** o aviso de permissão em cópias ou partes substanciais. O cabeçalho de `bankIcons.js` traz o `LICENSE` do pacote na íntegra (conferido por `diff` contra o original), mais a procedência e a lista de modificações.
+
+---
+
+**Formatação (`frontend/src/lib/format.js`):**
+
+- `formatCurrency` passa a **string** do backend direto ao `Intl.NumberFormat` (que aceita string desde o Intl v3), sem converter para `Number` — mesma disciplina do `NUMERIC(14,2)` do banco. O frontend só formata; soma e subtração são do backend (RN02).
+- `formatDate` quebra `"YYYY-MM-DD"` à mão. `new Date("2026-01-01")` é lido como meia-noite **UTC** e, exibido em Brasília, vira **31/12/2025** — o mesmo erro de um dia que a Sprint 08 corrigiu no backend, voltando pela porta do frontend. Verificado: nossa versão dá 01/01/2026.
+
+---
+
+#### Etapa 4 — layout e telas
+
+**`AppShell` escrito à mão, sem o componente `sidebar` do shadcn.**
+
+**Por quê:** o `sidebar` do registro traz provider de contexto, persistência do estado colapsado em cookie, atalho de teclado e variantes de comportamento — nada disso é exercido por três itens de menu fixos. Uma `<aside>` com flex mais o `sheet` no mobile são ~110 linhas legíveis de ponta a ponta, coerente com "não adicionar abstração sem problema real" (`04-arquitetura.md`). A lista de itens (`NAV`) é declarada uma vez e servida aos dois modos, então desktop e mobile não podem divergir com o tempo.
+
+**Detalhe:** o menu móvel fecha via `useEffect` em `location.pathname`. Sem isso o painel fica aberto por cima da tela recém-pedida.
+
+**`Controller` do react-hook-form nos selects; `register` nos inputs.**
+
+**Por quê:** o `Select` do Radix não é um `<input>` — não aceita `ref`, não emite evento `change` nativo, e expõe `value`/`onValueChange`. O `register()` do RHF depende justamente de `ref` + eventos nativos, então não funciona ali. O `Controller` é a ponte entre o estado do formulário e um componente controlado. Os campos de texto continuam em `register`, que é mais barato (não re-renderiza a cada tecla).
+
+**`direction` não existe no formulário.** As abas Receita/Despesa apenas filtram quais categorias aparecem; o backend deriva `IN`/`OUT` de `Category.type` (decisão da Sprint 06) e o schema de lá é `.strict()` — enviar `direction` resultaria em 400. O payload montado carrega só `accountId`, `categoryId`, `amount`, `date`, `description`.
+
+**`useId()` nos campos do modal.** Os mesmos campos (valor, data, descrição, contas) são renderizados por três formulários. Hoje o Radix desmonta a aba inativa e os `id`s não colidem, mas depender disso é frágil: `id` repetido quebra a associação `<label for>` e o clique no rótulo focaria o campo errado.
+
+**`todayISO()` usa `America/Sao_Paulo`, não o fuso do navegador.**
+
+**Por quê:** a Sprint 08 fixou esse fuso como a noção de "hoje" do sistema (`backend/src/utils/date.js`). Se o valor padrão do formulário viesse do relógio local, um navegador em outro fuso sugeriria um dia que o backend não considera hoje — e a movimentação nasceria classificada como programada (ou realizada) ao contrário do esperado. Implementado com `Intl.DateTimeFormat('en-CA', { timeZone })`, sem biblioteca de datas.
+
+**Normalização de valor monetário — e um bug encontrado no teste.**
+
+`frontend/src/lib/transactionSchemas.js` normaliza o que o usuário digita para o formato canônico que a API aceita (`"1234.56"`), antes de validar. Isso permite que o regex seja **literalmente o mesmo** do backend, sem afrouxá-lo para acomodar vírgula.
+
+**O bug:** a primeira implementação removia *todos* os pontos (`replace(/\./g, '')`), assumindo que ponto é sempre separador de milhar. Correto para `"1.234,56"` → `"1234.56"`; **catastrófico** para `"100.50"`, que virava `"10050"` — R$ 100,50 enviado como R$ 10.050,00. Erro de 100x, sem nenhum sinal na interface. Detectado ao exercitar o schema isoladamente, não pela tela.
+
+**A correção:** o ponto só é tratado como separador de milhar **quando existe vírgula na string**. Sem vírgula, o ponto é decimal e a string passa intacta.
+
+**Ambiguidade deliberadamente não resolvida:** `"1.234"` sem vírgula pode ser mil duzentos e trinta e quatro ou 1,234. Optou-se por **não adivinhar** — sem vírgula o ponto é decimal, então a string tem 3 casas e é recusada pelo regex com mensagem clara. Falhar em voz alta é preferível a converter errado em silêncio, ainda mais em valor monetário.
+
+**Dados falsos concentrados em `frontend/src/lib/placeholder.js`.** A Sprint 09 entrega estrutura; o consumo da API é Sprint 10. Um arquivo único (com `VIEW_STATE` para inspecionar os três estados, mais contas e categorias de exemplo) garante que a remoção seja um `rm`, e que o `npm run build` aponte cada lugar que ainda dependia dele.
+
+**Pendência de performance:** o bundle passou de 500 kB (595 kB, 193 kB gzip) e o Vite já emite o aviso de tamanho de chunk. *Code splitting* por rota é assunto da **Sprint 15**; registrado aqui para não virar surpresa.
+
+#### Etapa 5 — qualidade
+
+**Login e cadastro migrados para os componentes reais.** Até a Etapa 4 essas duas telas ainda usavam `<input className="border p-2">` cru, herdado da Etapa 2 — **sem anel de foco**. Como são as únicas telas que um visitante não autenticado vê, a lacuna de foco de teclado estava exatamente na porta de entrada. Passaram a usar `Card`, `Field`/`FieldLabel`/`FieldError`, `Input` e `Button`, que já trazem `focus-visible:ring-3` e o tratamento de `aria-invalid`.
+
+**`prefers-reduced-motion` tratado em `src/index.css`, não componente a componente.**
+
+As animações vêm de duas fontes que não consultam a preferência do sistema sozinhas: o `tw-animate-css` (entrada/saída de diálogo e sheet — fade, zoom e slide) e o `animate-pulse` dos skeletons. Tratar na folha global cobre inclusive componentes shadcn que forem adicionados depois.
+
+**Movimento reduzido não é ausência de retorno visual.** O que incomoda quem tem sensibilidade vestibular é deslocamento e escala, não mudança de opacidade. Por isso as transições não são zeradas: são encurtadas para quase instantâneas, e o deslocamento/zoom é anulado com `transform: none` nos slots de overlay. O elemento continua aparecendo e sumindo, só que sem viajar pela tela. O pulsar do skeleton — oscilação lenta e contínua, o tipo de movimento que a WCAG pede para evitar — simplesmente para; a forma cinza já comunica "carregando", e o `role="status"` continua sendo anunciado.
+
+**Limitação da verificação desta etapa:** a responsividade foi auditada estaticamente (contêineres com `overflow-x-auto`, `min-w-0` nos filhos flex, grids com breakpoint, ausência de largura fixa fora de breakpoint), **não conferida visualmente** — o ambiente de desenvolvimento não tem navegador nem Playwright instalados. A conferência em viewport real ficou a cargo do desenvolvedor.
+
 ## Decisões pendentes
 
 Estas ainda não foram tomadas — devem ser avaliadas conforme o objetivo do projeto e o que o desenvolvedor quer aprender, não por preferência pessoal ou "melhor prática" genérica. Serão discutidas na sprint técnica correspondente.
