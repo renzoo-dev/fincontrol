@@ -24,7 +24,9 @@ const updateTransferSchema = z
     fromAccountId: z.uuid('Conta de origem inválida').optional(),
     toAccountId: z.uuid('Conta de destino inválida').optional(),
     amount: money.optional(),
-    description,
+    // Nulo é como o cliente apaga uma descrição já salva — ver a mesma nota em
+    // transaction.schema.js.
+    description: description.nullable(),
     date: date.optional(),
   })
   .strict()

@@ -15,14 +15,21 @@ auth:bearer {
 }
 
 docs {
-  Lista todas as transações do usuário autenticado, ordenadas por `date`
-  desc.
+  Lista as transações do usuário autenticado, ordenadas por `date` desc,
+  com desempate por `createdAt` desc e `id` desc.
+
+  A partir da Sprint 11 a resposta é **paginada** e traz um campo `meta`
+  irmão de `data`:
+
+      { "success": true,
+        "data": [ ... ],
+        "meta": { "page": 1, "limit": 20, "total": 137, "totalPages": 7 } }
+
+  Sem nenhum parâmetro, valem os padrões `page=1`, `limit=20`,
+  `sort=date`. Ver "List Transactions (filters + pagination)" para a
+  lista completa de filtros.
 
   Cada transação traz `status` (`SCHEDULED` | `COMPLETED`), derivado na
   leitura comparando `date` com o dia atual no fuso do sistema — não é
   uma coluna do banco (RN09).
-
-  Filtro opcional `?status=SCHEDULED|COMPLETED` — ver a request
-  "List Scheduled Transactions". Filtros de período, ordenação e
-  paginação ficam para a Sprint 11.
 }

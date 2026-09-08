@@ -1,0 +1,68 @@
+meta {
+  name: List Transactions (filters + pagination)
+  type: http
+  seq: 7
+}
+
+get {
+  url: {{baseUrl}}/transactions?type=EXPENSE&from=2026-09-01&to=2026-09-30&sort=amount&order=desc&page=1&limit=5
+  body: none
+  auth: bearer
+}
+
+params:query {
+  type: EXPENSE
+  from: 2026-09-01
+  to: 2026-09-30
+  sort: amount
+  order: desc
+  page: 1
+  limit: 5
+  ~status: COMPLETED
+  ~accountId: {{accountId}}
+  ~categoryId: {{categoryId}}
+}
+
+auth:bearer {
+  token: {{accessToken}}
+}
+
+docs {
+  Histórico com filtros (Sprint 11). Todos os parâmetros são opcionais e
+  combináveis; o schema é `.strict()`, então um parâmetro desconhecido
+  retorna 400.
+
+  | Parâmetro | Valores | Observação |
+  |---|---|---|
+  | `status` | SCHEDULED, COMPLETED | RN09 — vira condição sobre `date` |
+  | `type` | INCOME, EXPENSE, TRANSFER | RN03/RN06 — derivado, ver abaixo |
+  | `accountId`, `categoryId` | uuid | |
+  | `from`, `to` | YYYY-MM-DD | inclusivos; `from > to` retorna 400 |
+  | `sort` | date, amount | padrão `date` |
+  | `order` | asc, desc | ver nota sobre o padrão |
+  | `page` | >= 1 | padrão 1 |
+  | `limit` | 1..100 | padrão 20 |
+
+  **`type` não é `direction`.** A perna IN de uma transferência também
+  tem `direction: 'IN'`, igual a um salário. Quem separa é o XOR
+  categoryId/transferId (RN06):
+
+      INCOME   -> transferId nulo + direction IN
+      EXPENSE  -> transferId nulo + direction OUT
+      TRANSFER -> transferId preenchido
+
+  Por isso `type=INCOME` **não** traz a perna recebida de uma
+  transferência — RN03: transferência não é receita nem despesa.
+
+  **Padrão de `order`.** `order` não tem valor padrão no schema de
+  propósito: sem escolha explícita, `status=SCHEDULED` sai ascendente (a
+  programada mais próxima primeiro) e todo o resto descendente. É o
+  comportamento que a Sprint 08 definiu e que o bloco "Próximas
+  movimentações" do dashboard depende.
+
+  **Coerção de tipo.** `page`/`limit` chegam ao service como número e
+  `from`/`to` como Date. Isso só funciona porque `validate.js` passa a
+  gravar a query validada em `req.validatedQuery` — no Express 5,
+  `req.query` é getter sem setter e a atribuição era descartada em
+  silêncio (ver docs/05-decisoes-tecnicas.md).
+}
