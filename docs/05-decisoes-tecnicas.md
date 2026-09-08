@@ -415,6 +415,141 @@ As animações vêm de duas fontes que não consultam a preferência do sistema 
 
 **Limitação da verificação desta etapa:** a responsividade foi auditada estaticamente (contêineres com `overflow-x-auto`, `min-w-0` nos filhos flex, grids com breakpoint, ausência de largura fixa fora de breakpoint), **não conferida visualmente** — o ambiente de desenvolvimento não tem navegador nem Playwright instalados. A conferência em viewport real ficou a cargo do desenvolvedor.
 
+### Sprint 10 — Dashboard
+
+**Decisão: agregação em recurso próprio `GET /dashboard/summary`**, com o mesmo padrão de
+camadas de accounts/transactions (`routes` → `controller` → `service`, sem Repository).
+
+**Por quê:** o alternativo era somar no frontend, a partir de `GET /accounts` e
+`GET /transactions`. Isso quebraria duas disciplinas já registradas: dinheiro viraria
+`Number` (ponto flutuante) no cliente, exatamente o que o `NUMERIC(14,2)` existe para
+evitar; e RN03 (transferência não é receita nem despesa) passaria a ser aplicada na
+camada de apresentação, onde regra de negócio não mora (`04-arquitetura.md`). A terceira
+opção avaliada — acrescentar os totais na resposta de `GET /accounts` — misturaria
+agregação de período num endpoint que é CRUD de conta.
+
+**Decisão: "período" é o mês corrente, fixo, e o endpoint não recebe nenhuma entrada.**
+Nem corpo, nem params, nem query. O intervalo é calculado no servidor a partir de
+`APP_TIMEZONE`.
+
+**Por quê:** um seletor de datas exigiria query params com coerção de data, que é
+precisamente o caso que a "Limitação conhecida: `validate.js` não consegue substituir
+`req.query` no Express 5" (registrada acima) quebra em silêncio. Essa correção continua
+sendo pendência para antes da Sprint 11 — a Sprint 10 foi desenhada para não depender
+dela. Alternativa avaliada: janela móvel de 30 dias; descartada porque controle
+financeiro pessoal é raciocinado em mês fechado (salário, contas).
+
+**Decisão: receitas/despesas do período contam apenas movimentações já realizadas**
+(`date <= hoje`), o mesmo corte que o saldo usa — não o mês inteiro.
+
+**Por quê:** é o que faz "Resultado do período" reconciliar com "Saldo total" na mesma
+tela. Se uma despesa programada para o dia 20 entrasse no total do mês, os quatro cards
+do topo passariam a discordar entre si em qualquer dia que não fosse o último do mês, e
+isso pareceria bug (não há como o usuário deduzir a diferença olhando a tela). As futuras
+aparecem no bloco "Próximas movimentações programadas", que é onde elas informam algo.
+
+**`period.to` na resposta é `hoje`, não o fim do mês** — é o intervalo que de fato foi
+somado. O rótulo do mês exibido na tela é derivado de `period.from`.
+
+**Decisão: `getStartOfMonth()` mora em `backend/src/utils/date.js`**, junto de `getToday()`.
+
+**Por quê:** mesma razão registrada na Sprint 08 para `getToday()` — se cada consumidor
+calculasse a sua própria noção de "quando estamos", o total do período poderia discordar
+do saldo. Reaproveita o `dayFormatter` já existente e troca só o dia por `01`, evitando
+tratar virada de mês/ano à mão. Sem biblioteca nova.
+
+**Decisão: `sanitizeTransaction` passa a expor `account` e `category` como objetos**
+(`{ id, bankName, bankImg }` e `{ id, name, type }`, este último `null` numa perna de
+transferência — RN06), além dos ids planos, que continuam sendo o que os formulários de
+edição enviam de volta.
+
+**Por quê:** as listas do dashboard e a tabela de Movimentações precisam do nome da
+categoria e da conta. A alternativa (frontend cruzar por id, com um `Map` montado a partir
+de `GET /categories`) custaria uma requisição a mais e falharia justamente no caso de uma
+categoria inativada (`deletedAt`), que não viria na lista e deixaria movimentações antigas
+sem rótulo. `transactionInclude` é exportado por `transaction.service.js` e usado também
+por `transfer.service.js`, para existir um lugar só a mudar.
+
+**`sanitizeTransaction` lança se `transaction.account` vier `undefined`.** É o sintoma de
+uma query que esqueceu o `include`. Sem isso, a falha apareceria como coluna em branco na
+tela — silenciosa. Mesmo princípio de "falhar em voz alta" já aplicado à normalização de
+valor monetário na Sprint 09.
+
+**Correção de premissa:** `Transactions.jsx` (Sprint 09) lia `transaction.categoryName` e
+`transaction.accountName`. Esses campos **nunca existiram** na API — a tela renderizaria
+as duas colunas vazias. Passaram a ser `transaction.category?.name` e
+`transaction.account.bankName`.
+
+**Sobre a escala dos valores monetários na resposta:** `Prisma.Decimal` serializa cortando
+zeros à direita, então a API devolve `"1000"` e não `"1000.00"`. Isso **já era** o
+comportamento de `GET /accounts` desde a Sprint 05; o dashboard apenas o mantém, em vez de
+introduzir um formato diferente só nesse endpoint. Não há perda: `formatCurrency` passa a
+string ao `Intl`, que produz "R$ 1.000,00" nos dois casos.
+
+---
+
+**Frontend — `useApiQuery`, o hook que faltava.**
+
+A Sprint 09 decidiu `fetch` + hooks próprios (sem TanStack Query) mas não chegou a criar
+nenhum. `frontend/src/hooks/useApiQuery.js` devolve `{ data, loading, error, refetch }`.
+
+**Recebe uma string, não uma função.** Uma função literal seria recriada a cada render e,
+como dependência do `useEffect`, dispararia uma requisição nova a cada render — laço
+infinito. Uma string é comparada por valor.
+
+**`loading` significa "requisição em voo", inclusive num refetch**, e os dados anteriores
+são preservados. As telas decidem com `loading && !data` quando mostrar skeleton — sem
+isso, a tela inteira piscaria para esqueleto toda vez que uma movimentação fosse criada.
+
+**Flag `active` no cleanup:** impede que a resposta atrasada de uma requisição antiga
+sobrescreva uma mais nova, e é o que faz o `<StrictMode>` (que roda o efeito duas vezes em
+desenvolvimento) não aparecer como piscada.
+
+**Invalidação é manual e explícita** — consequência aceita de não ter TanStack Query. Após
+um POST do modal, a tela chama o `refetch` das consultas afetadas. No dashboard, as
+categorias ficam de fora de propósito: criar uma movimentação não muda a lista de
+categorias.
+
+**`TransactionModal` passou a enviar de verdade** (`POST /transactions`, `POST /transfers`),
+com o botão desabilitado durante o envio — sem isso, dois cliques criam duas movimentações,
+e a segunda não teria como ser desfeita. O bloco de pré-visualização do payload foi
+removido. Erros do backend entram no formulário por `applyApiErrorToForm`, que já existia.
+
+**A tela de Movimentações entrou no escopo por consequência, não por ampliação.** Ela
+renderiza o mesmo modal; mantê-la com `PLACEHOLDER_ACCOUNTS` faria o formulário mandar
+`accountId` inexistente para a API real e devolver "Conta não encontrada" para quem apenas
+preencheu os campos. Filtros, ordenação, paginação e edição/exclusão a partir da tabela
+continuam sendo Sprint 11. `frontend/src/lib/placeholder.js` foi apagado.
+
+**`formatMonthLabel` em `frontend/src/lib/format.js`.** Mesmo cuidado de `formatDate`:
+`new Date("2026-09-01")` é meia-noite UTC e, lido em Brasília, cai em 31/08 — o rótulo
+mostraria "agosto" no dia 1º de setembro (verificado). As duas pontas ficam em UTC
+(`Date.UTC` na entrada, `timeZone: 'UTC'` no formatador).
+
+**`TransactionRow` não exibe a situação (Programada/Realizada).** As duas listas do
+dashboard já são filtradas por `status`, então o selo seria a mesma palavra em todas as
+linhas do bloco. Ele continua na tabela de Movimentações, onde a lista é mista.
+
+**Despesas do período é exibida positiva e sem sinal:** é magnitude, não saldo. Quem
+carrega o sinal — e a cor de alerta do componente `Amount` — é o resultado do período e os
+saldos (RN02: saldo negativo é estado válido e deve ficar claro).
+
+**Pendência de performance registrada:** o dashboard faz 5 requisições em paralelo
+(`/dashboard/summary`, `/accounts`, `/categories`, e as duas listagens de transações), e o
+bundle subiu de 595 kB para 602 kB. Consolidação e *code splitting* são assunto da Sprint
+15; "estratégia de cache" já consta como decisão pendente abaixo.
+
+**Onde é aplicado:** `backend/src/utils/date.js`, `backend/src/services/dashboard.service.js`
+(novo), `backend/src/controllers/dashboard.controller.js` (novo),
+`backend/src/routes/dashboard.routes.js` (novo), `backend/src/routes/index.js`,
+`backend/src/services/transaction.service.js`, `backend/src/services/transfer.service.js`,
+`backend/bruno/6-dashboard/`; `frontend/src/hooks/useApiQuery.js` (novo),
+`frontend/src/components/transaction/TransactionRow.jsx` (novo),
+`frontend/src/components/transaction/TransactionModal.jsx`, `frontend/src/pages/Dashboard.jsx`,
+`frontend/src/pages/Accounts.jsx`, `frontend/src/pages/Transactions.jsx`,
+`frontend/src/lib/format.js`, `frontend/src/lib/placeholder.js` (removido).
+**Sem migration** — nenhuma mudança em `schema.prisma`.
+
 ## Decisões pendentes
 
 Estas ainda não foram tomadas — devem ser avaliadas conforme o objetivo do projeto e o que o desenvolvedor quer aprender, não por preferência pessoal ou "melhor prática" genérica. Serão discutidas na sprint técnica correspondente.

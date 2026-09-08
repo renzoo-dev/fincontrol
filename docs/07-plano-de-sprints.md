@@ -276,12 +276,12 @@ Transformar os dados financeiros em uma visão útil.
 
 ### Tarefas
 
-- [ ] Saldo total e por conta.
-- [ ] Receitas e despesas do período.
-- [ ] Resultado do período.
-- [ ] Últimas movimentações.
-- [ ] Próximas movimentações programadas.
-- [ ] Estado visual de saldo negativo (RN07 do produto: permitido e deve ser claro).
+- [x] Saldo total e por conta.
+- [x] Receitas e despesas do período.
+- [x] Resultado do período.
+- [x] Últimas movimentações.
+- [x] Próximas movimentações programadas.
+- [x] Estado visual de saldo negativo (RN07 do produto: permitido e deve ser claro).
 
 ### Estudo
 
