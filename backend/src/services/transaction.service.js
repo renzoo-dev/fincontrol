@@ -76,28 +76,69 @@ async function getTransactionOwned(id, userId) {
   return transaction;
 }
 
-// RN09: o filtro `status` vira uma condição sobre `date` — não existe coluna
-// `status` para consultar. Programadas saem em ordem ascendente (a mais próxima
-// primeiro), que é o que "próximas movimentações" significa.
-async function listTransactions(userId, { status } = {}) {
+// RN03/RN06: "tipo" é derivado, não uma coluna. `direction` sozinho não separa
+// uma receita de uma transferência recebida (as duas são 'IN') — quem separa é
+// o XOR categoryId/transferId, e é por isso que TRANSFER olha o transferId.
+const TYPE_FILTERS = {
+  INCOME: { transferId: null, direction: 'IN' },
+  EXPENSE: { transferId: null, direction: 'OUT' },
+  TRANSFER: { transferId: { not: null } },
+};
+
+// `status` (RN09) e `from`/`to` restringem a MESMA coluna. Montar um único
+// objeto `{ date: {...} }` faria um sobrescrever o outro em silêncio; empilhar
+// as condições num `AND` resolve sem precisar calcular mínimos/máximos à mão.
+//
+// `accountId`/`categoryId` não precisam de checagem de posse: o where já é
+// escopado por `account: { userId }` (RN12), então um id de outro usuário
+// devolve lista vazia — nunca dado alheio.
+function buildListWhere(userId, { status, type, accountId, categoryId, from, to }, today) {
+  const dateConditions = [];
+
+  if (from) dateConditions.push({ date: { gte: from } });
+  if (to) dateConditions.push({ date: { lte: to } });
+  if (status === 'SCHEDULED') dateConditions.push({ date: { gt: today } });
+  if (status === 'COMPLETED') dateConditions.push({ date: { lte: today } });
+
+  return {
+    deletedAt: null, // RN11
+    account: { userId, deletedAt: null }, // RN12
+    ...(type && TYPE_FILTERS[type]),
+    ...(accountId && { accountId }),
+    ...(categoryId && { categoryId }),
+    ...(dateConditions.length > 0 && { AND: dateConditions }),
+  };
+}
+
+async function listTransactions(userId, filters = {}) {
   const today = getToday();
+  const { status, sort = 'date', order, page = 1, limit = 20 } = filters;
+  const where = buildListWhere(userId, filters, today);
 
-  const dateFilter = {
-    SCHEDULED: { gt: today },
-    COMPLETED: { lte: today },
-  }[status];
+  // `order` não tem default no schema justamente para este ponto: sem escolha
+  // explícita do cliente, programadas saem em ordem ascendente (a mais próxima
+  // primeiro, que é o que "próximas movimentações" significa — Sprint 08) e o
+  // resto em descendente.
+  const effectiveOrder = order ?? (status === 'SCHEDULED' ? 'asc' : 'desc');
 
-  const transactions = await prisma.transaction.findMany({
-    where: {
-      deletedAt: null,
-      account: { userId, deletedAt: null },
-      ...(dateFilter && { date: dateFilter }),
-    },
-    include: transactionInclude,
-    orderBy: { date: status === 'SCHEDULED' ? 'asc' : 'desc' },
-  });
+  const [transactions, total] = await Promise.all([
+    prisma.transaction.findMany({
+      where,
+      include: transactionInclude,
+      // O desempate não é enfeite: `date` é coluna DATE pura (Sprint 08), então
+      // tudo do mesmo dia empata. Sem um critério final determinístico, a mesma
+      // linha pode aparecer em duas páginas — ou em nenhuma.
+      orderBy: [{ [sort]: effectiveOrder }, { createdAt: 'desc' }, { id: 'desc' }],
+      skip: (page - 1) * limit,
+      take: limit,
+    }),
+    prisma.transaction.count({ where }),
+  ]);
 
-  return transactions.map((transaction) => sanitizeTransaction(transaction, today));
+  return {
+    transactions: transactions.map((transaction) => sanitizeTransaction(transaction, today)),
+    meta: { page, limit, total, totalPages: Math.ceil(total / limit) },
+  };
 }
 
 async function getTransaction(id, userId) {
@@ -130,6 +171,16 @@ async function updateTransaction(id, userId, data) {
 
   const updateData = { ...data };
 
+  // RN12: a conta de destino da edição também precisa ser do usuário autenticado.
+  if (updateData.accountId) {
+    await getAccountOwned(updateData.accountId, userId);
+  }
+
+  // RN05/RN07: `direction` é sempre recalculado a partir do Category.type da
+  // categoria NOVA — nunca preservado do valor antigo. Trocar uma despesa para
+  // uma categoria INCOME tem que virar direction 'IN' e inverter o efeito no
+  // saldo; manter o direction antigo criaria duas fontes de verdade divergentes
+  // e o saldo ficaria errado sem nenhum sinal na tela.
   if (updateData.categoryId) {
     const category = await getActiveCategory(updateData.categoryId);
     updateData.direction = category.type === 'INCOME' ? 'IN' : 'OUT';

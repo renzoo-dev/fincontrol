@@ -21,10 +21,20 @@ body:json {
 }
 
 docs {
-  Campos aceitos: `amount`, `categoryId`, `description`, `date` (todos
-  opcionais, schema `.strict()`). `accountId` não é editável por essa
-  rota. Se `categoryId` mudar, `direction` é recalculado no backend a
-  partir da nova categoria — não envie `direction` manualmente.
+  Campos aceitos: `accountId`, `amount`, `categoryId`, `description`,
+  `date` (todos opcionais, schema `.strict()`).
+
+  `accountId` passou a ser editável na Sprint 11 — corrigir um
+  lançamento feito na conta errada não exige mais excluir e recriar. A
+  posse da conta nova é validada no service (RN12): uma conta de outro
+  usuário retorna 404.
+
+  Se `categoryId` mudar, `direction` é **recalculado** a partir da
+  categoria nova (RN05/RN07) — não envie `direction` manualmente, o
+  schema rejeita. Teste que vale a pena rodar: troque uma despesa de
+  R$ 100 para uma categoria INCOME e confira que a resposta volta com
+  `direction: "IN"` e que o `currentBalance` da conta subiu R$ 200
+  (desfaz os -100 e aplica +100).
 
   `date` aceita apenas "YYYY-MM-DD". Mudar a `date` é também a forma de
   testar a virada programada/realizada sem nenhum job: o `status` da
