@@ -1,0 +1,37 @@
+meta {
+  name: Get Summary
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{baseUrl}}/dashboard/summary
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{accessToken}}
+}
+
+docs {
+  Agregações do dashboard (Sprint 10). Não recebe corpo, params nem
+  query: o período é sempre o mês corrente, calculado no servidor no
+  fuso `APP_TIMEZONE` (ver `backend/src/utils/date.js`).
+
+  Resposta:
+  - `totalBalance` — soma dos saldos atuais de todas as contas ativas (RN02).
+  - `period.from` — dia 1 do mês corrente.
+  - `period.to` — **hoje**, não o fim do mês: é o intervalo que de fato
+    foi somado, porque só movimentações realizadas entram (RN09).
+  - `income` / `expense` / `result` — receitas, despesas e resultado do
+    período. Transferências ficam de fora (RN03).
+
+  Como conferir as regras:
+  - Rode `5-transfers/Create Transfer` e recarregue: `income`, `expense`,
+    `result` e `totalBalance` não podem mudar (RN03).
+  - Crie uma transação com data futura (`3-transactions`) e recarregue:
+    nada muda aqui, e ela aparece em `GET /transactions?status=SCHEDULED`
+    (RN09).
+  - Exclua uma movimentação realizada: o impacto some na hora (RN11).
+}

@@ -27,4 +27,15 @@ function toDateString(date) {
   return date.toISOString().slice(0, 10);
 }
 
-module.exports = { APP_TIMEZONE, getToday, toDateString };
+// Primeiro dia do mês corrente, no mesmo fuso e no mesmo formato de getToday().
+// Mora aqui, e não no dashboard.service.js, pela mesma razão que getToday(): se
+// cada consumidor calculasse a sua própria noção de "quando estamos", passariam
+// a existir duas — e o total do período poderia discordar do saldo.
+//
+// A string formatada já vem como "YYYY-MM-DD" no fuso do app; trocar só o dia
+// por "01" evita ter que lidar com virada de mês/ano na mão.
+function getStartOfMonth() {
+  return new Date(`${dayFormatter.format(new Date()).slice(0, 7)}-01T00:00:00.000Z`);
+}
+
+module.exports = { APP_TIMEZONE, getToday, toDateString, getStartOfMonth };
