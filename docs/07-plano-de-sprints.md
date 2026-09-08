@@ -297,10 +297,10 @@ Criar uma experiência completa de consulta.
 
 ### Tarefas
 
-- [ ] Histórico com filtros: período, tipo, categoria, conta.
-- [ ] Ordenação e paginação.
-- [ ] Edição e exclusão a partir do histórico.
-- [ ] Confirmação de ações destrutivas.
+- [x] Histórico com filtros: período, tipo, categoria, conta.
+- [x] Ordenação e paginação.
+- [x] Edição e exclusão a partir do histórico.
+- [x] Confirmação de ações destrutivas.
 
 ---
 

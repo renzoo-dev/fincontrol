@@ -240,7 +240,10 @@ revisitar com uma coluna adicional (nome livre quando bankName="Outro")
 
 **Correção conhecida (sugestão, ainda não implementada):** não tentar sobrescrever `req.query`. Guardar o resultado validado numa propriedade própria (ex: `req.validatedQuery`) quando `source === 'query'`, e fazer os controllers que dependem de query validada lerem dessa propriedade em vez de `req.query` diretamente. É a correção mais comum adotada pela comunidade para essa limitação do Express 5 — não é peculiaridade do Zod, qualquer lib de validação que tente reatribuir `req.query` inteiro esbarra nela.
 
-**Status:** pendência técnica a resolver antes da Sprint 11.
+**Status:** **resolvido na Sprint 11** — `validate.js` grava o resultado em
+`req.validatedQuery` quando `source === 'query'`, e os controllers dessas rotas
+(`transaction.controller.js`, `category.controller.js`) leem de lá. Ver "Sprint 11"
+abaixo.
 
 ### Coleção Bruno como ferramenta de apoio ao teste manual
 
@@ -550,11 +553,231 @@ bundle subiu de 595 kB para 602 kB. Consolidação e *code splitting* são assun
 `frontend/src/lib/format.js`, `frontend/src/lib/placeholder.js` (removido).
 **Sem migration** — nenhuma mudança em `schema.prisma`.
 
+### Sprint 11 — Histórico e filtros
+
+**Decisão: `validate.js` grava a query validada em `req.validatedQuery`.** Fecha a
+"Limitação conhecida" registrada acima, que era pendência bloqueante desta sprint.
+`body` e `params` continuam sendo substituídos no lugar; só `query` ganha propriedade
+própria. Consumidores: `transaction.controller.js` e `category.controller.js`.
+
+**Por quê:** era a correção que a própria doc já apontava como a mais comum na
+comunidade. A alternativa avaliada — redefinir o getter com
+`Object.defineProperty(req, 'query', ...)` — não exigiria mudar controller nenhum, mas
+depende de um detalhe interno da implementação do Express; se ele mudar de novo, o
+problema volta em silêncio, que é exatamente o modo de falha que estamos corrigindo.
+
+**Consequência imediata:** `page`/`limit` chegam ao service como número e `from`/`to`
+como `Date`. Antes desta correção, um `z.coerce` no schema de query era descartado sem
+erro nenhum e o controller recebia a string bruta.
+
+---
+
+**Decisão: paginação vai em `meta`, irmão de `data`** —
+`{ success, data, meta: { page, limit, total, totalPages } }`. `utils/response.js`
+ganhou um 4º parâmetro, e a chave só entra no JSON quando existe, então toda resposta
+que não pagina continua com a forma de antes (verificado em `/accounts`, `/auth/me`,
+`/categories` e `/dashboard/summary`).
+
+**Por quê:** é o que a Sprint 03 já previa ao escolher o formato `{ success, data, error }`
+("fácil de estender depois com um campo `meta` (ex.: paginação, na Sprint 11)"). `meta` é
+informação *sobre* a resposta, não o recurso — e mantê-lo fora de `data` deixa
+`/transactions` com a mesma forma de `data` que os outros endpoints de lista.
+
+**Consequência no cliente, que era o ponto não óbvio:** `parseResponse` em
+`frontend/src/lib/api.js` fazia `return body?.data ?? null` — qualquer campo irmão de
+`data` era descartado antes de virar tela. Não bastava o backend mandar `meta`. `request()`
+passou a devolver `{ data, meta }`, e todos os pontos de chamada foram varridos: 7 no
+total, dos quais 4 usam o retorno (`doRefresh` no próprio `api.js`, `AuthContext` no
+bootstrap e no login, e `useApiQuery`) e 3 o descartam (register, logout e os dois envios
+do `TransactionModal`). O `register` do `AuthContext` foi ajustado para continuar
+devolvendo o usuário criado, não o envelope.
+
+**Alternativa avaliada:** paginação dentro de `data` (`{ items, page, total }`). Não
+mexeria em `api.js`, mas contradiz o plano da Sprint 03 e deixaria `/transactions` com
+uma forma de `data` diferente de todos os outros endpoints de lista.
+
+---
+
+**Decisão: o filtro "tipo" é `INCOME | EXPENSE | TRANSFER`, derivado no service.**
+
+```
+INCOME   -> transferId: null,        direction: 'IN'
+EXPENSE  -> transferId: null,        direction: 'OUT'
+TRANSFER -> transferId: { not: null }
+```
+
+**Por quê:** `direction` sozinho não serve como filtro de tipo — a perna `IN` de uma
+transferência tem `direction: 'IN'` igual a um salário, e RN03 diz que transferência não
+é receita nem despesa. Quem separa é o XOR `categoryId`/`transferId` (RN06). É o mesmo
+princípio de "estado derivado, nunca gravado" já aplicado a `status` (Sprint 08) e a
+`direction` (Sprint 06): não existe, e não deve passar a existir, uma coluna `type`.
+
+**Verificado:** `?type=INCOME` devolve o salário e **não** a perna recebida da
+transferência; `?type=TRANSFER` devolve as duas pernas, ambas com `category: null`.
+
+---
+
+**Decisão: os filtros de data entram como lista de condições num `AND`, não como um
+objeto `{ date: {...} }`.**
+
+`status` (RN09) e `from`/`to` restringem a mesma coluna. Montados num único objeto, um
+sobrescreveria o outro em silêncio — `?status=COMPLETED&to=2026-12-31` passaria a
+incluir movimentações futuras, porque o `lte: to` substituiria o `lte: hoje`. Empilhar as
+condições resolve sem precisar calcular mínimo/máximo à mão, e o Postgres combina os
+predicados normalmente.
+
+**Verificado:** com uma transação programada para 25/12, a consulta
+`?status=COMPLETED&from=2026-09-01&to=2026-12-31` corretamente não a retorna.
+
+---
+
+**Decisão: toda ordenação termina em `createdAt desc, id desc`.**
+`orderBy: [{ [sort]: order }, { createdAt: 'desc' }, { id: 'desc' }]`.
+
+**Por quê — o bug que isso evita:** `Transaction.date` é coluna `DATE` pura desde a
+Sprint 08, então todas as movimentações do mesmo dia empatam. Com um `orderBy` de critério
+único, a ordem entre elas não é garantida pelo Postgres, e paginação sobre ordem instável
+faz uma mesma linha aparecer em duas páginas — ou em nenhuma. `id` é único, então fecha o
+desempate de forma determinística.
+
+**Verificado** com três despesas na mesma data: percorrer 4 páginas de 2 devolve os 8 ids
+sem repetição nem falta, na mesma ordem de uma consulta única, e a ordem se repete
+igual numa segunda passada.
+
+**Custo aceito:** não existe índice em `createdAt`. No volume do MVP isso não pesa;
+revisitar na Sprint 15 se a listagem crescer.
+
+---
+
+**Decisão: `order` não tem `.default()` no schema Zod.** O service resolve
+`order ?? (status === 'SCHEDULED' ? 'asc' : 'desc')`.
+
+**Por quê:** um `.default('desc')` tornaria impossível distinguir "o cliente não escolheu"
+de "o cliente pediu desc", e a Sprint 08 definiu que programadas saem em ordem ascendente
+(a mais próxima primeiro — é o que "próximas movimentações" significa). Sem essa
+distinção, o bloco "Próximas movimentações programadas" do dashboard passaria a mostrar a
+data mais distante no topo. `sort`, `page` e `limit` têm default normalmente, porque nada
+depende de saber se vieram do cliente.
+
+**`limit` tem teto de 100**, para um cliente não conseguir pedir a base inteira numa
+requisição.
+
+---
+
+**Decisão: `accountId` passou a ser editável em `PATCH /transactions/:id`**, com validação
+de posse via `getAccountOwned` (RN12).
+
+**Por quê:** `PATCH /transfers` já aceita trocar as contas desde a Sprint 07; manter a
+assimetria significaria que corrigir uma receita lançada na conta errada exigiria excluir
+e recriar. RN10 lista "valor, categoria, descrição, data", mas não proíbe a conta — e a
+edição pelo histórico é onde essa correção passa a ser pedida.
+
+**Verificado:** trocar a conta de uma despesa de R$ 100 devolveu +100 à conta antiga e
+tirou 100 da nova; uma conta de outro usuário devolve 404 ("Conta não encontrada").
+
+---
+
+**Decisão: `description` aceita `null` nos dois schemas de PATCH** (`updateTransactionSchema`,
+`updateTransferSchema`), e o frontend envia `null` quando o campo é esvaziado.
+
+**Por quê — o bug que isso corrige:** o Prisma **ignora** campos `undefined` num update. Com
+`description` apenas `.optional()`, apagar a descrição de uma movimentação não fazia nada:
+o campo ficava vazio na tela e a descrição antiga voltava no carregamento seguinte. RN10
+diz que a descrição é editável, e apagar é uma forma de editar. Os schemas de criação
+seguem sem `.nullable()` — lá a ausência já significa "sem descrição".
+
+---
+
+**Decisão: `direction` continua recalculado a partir da `Category.type` da categoria
+final, também na edição.** Nenhuma mudança de código — é o comportamento da Sprint 06 —
+mas registrado aqui porque a Sprint 11 é o que o expõe: até agora não havia caminho na
+interface para trocar a categoria de uma movimentação existente.
+
+**Verificado com números:** uma despesa de R$ 100 trocada para uma categoria `INCOME`
+volta com `direction: "IN"` e o saldo da conta sobe **R$ 200** (desfaz os −100 e aplica
++100). No sentido inverso, −R$ 200.
+
+---
+
+#### Frontend
+
+**Decisão: o estado dos filtros mora na URL (`useSearchParams`), não em `useState`.**
+
+**Por quê:** existe uma fonte de verdade só — a query string é ao mesmo tempo o que a tela
+mostra e o que vai para a API, e o path passado ao `useApiQuery` é derivado dela. Recarregar
+a página e o botão voltar do navegador funcionam sem código extra, e o link fica
+compartilhável. É a mesma disciplina de "derivar em vez de duplicar" que o backend já
+aplica a `status` e `direction`. `react-router` já estava instalado; sem dependência nova.
+
+**Detalhe que evita um bug de tela vazia:** toda mudança de filtro ou de ordenação apaga o
+parâmetro `page`. Sem isso, filtrar estando na página 7 deixaria a tela vazia sem
+explicação. Um `useEffect` também recua a página quando `meta.page > meta.totalPages` —
+o caso de excluir o último item de uma página.
+
+---
+
+**Correção de rumo em relação ao plano aprovado: na edição, o select de categoria mostra
+as duas listas (Receitas e Despesas) agrupadas, em vez de só as do tipo atual.**
+
+O plano dizia "esconde as abas". As abas continuam escondidas na edição — uma receita não
+vira transferência, porque isso mudaria as regras do próprio registro (RN06). Mas filtrar
+as categorias pelo tipo atual tornaria **impossível pela interface** trocar uma despesa
+para uma categoria de receita — que é uma edição válida, prevista por RN05/RN10, suportada
+pelo backend desde a Sprint 06, e exatamente o caso de teste exigido na verificação desta
+sprint. Quem errasse o tipo teria que excluir e recriar. Na criação nada muda: a aba já
+disse se é receita ou despesa, e a lista continua filtrada.
+
+---
+
+**Decisão: editar uma transferência busca `GET /transfers/:transferId` antes de montar o
+formulário.**
+
+A linha clicada no histórico conhece só a própria perna: uma perna `OUT` sabe a conta de
+origem, não a de destino. A perna irmã pode estar em qualquer outra página da listagem
+paginada, então cruzar na lista já carregada não é confiável. O formulário só monta
+depois dos dados chegarem, porque `defaultValues` do react-hook-form é lido uma única vez,
+na montagem.
+
+O PATCH vai sempre para `/transfers/:transferId`, nunca para `/transactions/:id` de uma
+perna — é o service que reescreve as duas juntas dentro de uma transação (RN08/RN10).
+O mesmo vale para a exclusão.
+
+---
+
+**Decisão: `alert-dialog.jsx` foi escrito à mão, não pelo `shadcn add`.**
+
+O CLI parou num prompt interativo pedindo para **sobrescrever `button.tsx`** — arquivo que
+nem existe neste projeto, que é JavaScript. Em vez de arriscar sobrescrever componentes já
+ajustados, o arquivo foi escrito no mesmo padrão de `dialog.jsx` (mesmos tokens, mesmas
+animações, mesmos `data-slot`). O primitivo vem do pacote `radix-ui` unificado, já
+instalado desde a Sprint 09 — **sem dependência nova**.
+
+**Por que AlertDialog e não Dialog:** `role="alertdialog"`, não fecha por clique fora e o
+foco inicial vai para o Cancelar. Exclusão não tem desfazer. O `AlertDialogAction` usa
+`event.preventDefault()` no clique: sem isso o Radix fecha o diálogo antes da requisição
+terminar, e um erro do backend não teria onde aparecer.
+
+---
+
+**Detalhe: o dashboard passou a pedir `&limit=5`.** `PREVIEW_SIZE` deixou de ser um corte
+no cliente (`slice`) e virou o `limit` da consulta — o mesmo número nos dois lugares, sem
+como divergirem. Não é otimização especulativa: a listagem agora é paginada, então trazer
+o extrato inteiro para exibir 5 linhas seria desperdício introduzido nesta sprint.
+
+**Onde é aplicado:** `backend/src/middlewares/validate.js`,
+`backend/src/schemas/transaction.schema.js`, `backend/src/schemas/transfer.schema.js`,
+`backend/src/services/transaction.service.js`, `backend/src/controllers/transaction.controller.js`,
+`backend/src/controllers/category.controller.js`, `backend/src/utils/response.js`,
+`backend/bruno/3-transactions/`; `frontend/src/lib/api.js`, `frontend/src/hooks/useApiQuery.js`,
+`frontend/src/auth/AuthContext.jsx`, `frontend/src/pages/Transactions.jsx`,
+`frontend/src/pages/Dashboard.jsx`, `frontend/src/components/transaction/TransactionModal.jsx`,
+`frontend/src/components/ui/alert-dialog.jsx` (novo).
+**Sem migration** — nenhuma mudança em `schema.prisma`.
+
 ## Decisões pendentes
 
 Estas ainda não foram tomadas — devem ser avaliadas conforme o objetivo do projeto e o que o desenvolvedor quer aprender, não por preferência pessoal ou "melhor prática" genérica. Serão discutidas na sprint técnica correspondente.
 
-- Corrigir `middlewares/validate.js` para query params (`req.query` não é sobrescrevível no Express 5) — ver "Limitação conhecida" acima; bloqueia paginação/filtros por data da Sprint 11.
 - Estratégia de cache.
 - Estratégia de rate limiting (mecanismo/lib específica).
 - Provedor de serviço de e-mail.
