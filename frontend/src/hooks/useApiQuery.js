@@ -19,11 +19,16 @@ import { request } from '@/lib/api';
  * anteriores são mantidos e a tela decide com `loading && !data` quando mostrar
  * o esqueleto.
  *
+ * `meta` acompanha `data` e é o que o backend manda ao lado dele quando a
+ * resposta é paginada (`{ page, limit, total, totalPages }`). É `null` em toda
+ * consulta que não pagina.
+ *
  * @param {string} path  caminho a partir da base, ex: '/accounts'
- * @returns {{ data: unknown, loading: boolean, error: Error|null, refetch: () => void }}
+ * @returns {{ data: unknown, meta: object|null, loading: boolean, error: Error|null, refetch: () => void }}
  */
 function useApiQuery(path) {
   const [data, setData] = useState(null);
+  const [meta, setMeta] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   // Contador só para forçar o efeito a rodar de novo com o mesmo `path`.
@@ -41,7 +46,8 @@ function useApiQuery(path) {
     request(path)
       .then((result) => {
         if (!active) return;
-        setData(result);
+        setData(result.data);
+        setMeta(result.meta);
         setError(null);
       })
       .catch((requestError) => {
@@ -59,7 +65,7 @@ function useApiQuery(path) {
 
   const refetch = useCallback(() => setReloadCount((count) => count + 1), []);
 
-  return { data, loading, error, refetch };
+  return { data, meta, loading, error, refetch };
 }
 
 export default useApiQuery;
