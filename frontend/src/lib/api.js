@@ -30,6 +30,13 @@ class ApiError extends Error {
   }
 }
 
+// Devolve `{ data, meta }`, não só `data`.
+//
+// `meta` é o campo irmão que o backend usa para paginação
+// (backend/src/utils/response.js). Enquanto esta função retornava `body.data`
+// direto, qualquer campo ao lado de `data` era descartado em silêncio — a
+// paginação chegaria na resposta HTTP e sumiria antes de virar tela. `meta` é
+// `null` em toda resposta que não pagina, que é a maioria.
 async function parseResponse(response) {
   // 204 e afins não têm corpo; o backend também pode devolver `data: null`.
   const text = await response.text();
@@ -43,7 +50,7 @@ async function parseResponse(response) {
     );
   }
 
-  return body?.data ?? null;
+  return { data: body?.data ?? null, meta: body?.meta ?? null };
 }
 
 function buildRequest(path, options) {
@@ -90,7 +97,7 @@ let refreshPromise = null;
 
 async function doRefresh() {
   const response = await buildRequest('/auth/refresh', { method: 'POST' });
-  const data = await parseResponse(response);
+  const { data } = await parseResponse(response);
   setAccessToken(data.accessToken);
   return data.accessToken;
 }
@@ -113,6 +120,7 @@ function refreshSession() {
  * @param {string} [options.method]
  * @param {unknown} [options.body]   serializado como JSON
  * @param {boolean} [options.skipAuthRefresh]  não tentar renovar no 401
+ * @returns {Promise<{ data: unknown, meta: object|null }>}
  */
 async function request(path, options = {}) {
   const { skipAuthRefresh = false, ...fetchOptions } = options;

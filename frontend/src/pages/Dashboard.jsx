@@ -14,10 +14,10 @@ import { Skeleton } from '@/components/ui/skeleton';
 import useApiQuery from '@/hooks/useApiQuery';
 import { formatMonthLabel } from '@/lib/format';
 
-// Quantas linhas cada lista mostra. O corte é aqui, no cliente: a API ainda não
-// tem paginação (é assunto da Sprint 11) e, no volume do MVP, trazer a lista
-// inteira custa menos do que antecipar um parâmetro que esbarraria na limitação
-// conhecida do validate.js no Express 5 (ver docs/05-decisoes-tecnicas.md).
+// Quantas linhas cada lista mostra. Desde a Sprint 11 o corte é feito pela API
+// (`&limit=`), não no cliente: a listagem passou a ser paginada, então pedir só
+// o que cabe na tela evita trazer o extrato inteiro para descartar quase tudo.
+// Um número só, usado na consulta — não há como a query e a exibição divergirem.
 const PREVIEW_SIZE = 5;
 
 function SummaryCard({ label, value, loading }) {
@@ -41,7 +41,7 @@ function SummaryCard({ label, value, loading }) {
  */
 function TransactionList({ title, query, icon, emptyTitle, emptyDescription }) {
   const { data, loading, error, refetch } = query;
-  const items = data?.slice(0, PREVIEW_SIZE) ?? [];
+  const items = data ?? [];
 
   return (
     <section className="flex flex-col gap-3">
@@ -118,13 +118,13 @@ function Dashboard() {
   const summary = useApiQuery('/dashboard/summary');
   const accounts = useApiQuery('/accounts');
   const categories = useApiQuery('/categories');
-  const completed = useApiQuery('/transactions?status=COMPLETED');
-  const scheduled = useApiQuery('/transactions?status=SCHEDULED');
+  const completed = useApiQuery(`/transactions?status=COMPLETED&limit=${PREVIEW_SIZE}`);
+  const scheduled = useApiQuery(`/transactions?status=SCHEDULED&limit=${PREVIEW_SIZE}`);
 
   // Invalidação manual e explícita — consequência aceita de não usar TanStack
   // Query (decisão da Sprint 09). As categorias ficam de fora de propósito:
   // criar uma movimentação não muda a lista de categorias.
-  function handleCreated() {
+  function handleSaved() {
     summary.refetch();
     accounts.refetch();
     completed.refetch();
@@ -200,7 +200,7 @@ function Dashboard() {
         onOpenChange={setModalOpen}
         accounts={accounts.data ?? []}
         categories={categories.data ?? []}
-        onCreated={handleCreated}
+        onSaved={handleSaved}
       />
     </>
   );

@@ -34,7 +34,7 @@ function AuthProvider({ children }) {
         // segunda chamada usaria um refresh token já revogado (rotação
         // single-use do backend) e derrubaria a sessão a cada reload.
         await refreshSession();
-        const me = await request('/auth/me');
+        const { data: me } = await request('/auth/me');
 
         if (!active) return;
         setUser(me);
@@ -60,7 +60,7 @@ function AuthProvider({ children }) {
   // Sem isso, o cliente tentaria renovar, o refresh falharia (usuário anônimo) e
   // o formulário exibiria "Sessão inválida ou expirada" no lugar da mensagem certa.
   const login = useCallback(async (credentials) => {
-    const data = await request('/auth/login', {
+    const { data } = await request('/auth/login', {
       method: 'POST',
       body: credentials,
       skipAuthRefresh: true,
@@ -75,7 +75,13 @@ function AuthProvider({ children }) {
   // O backend não emite sessão no cadastro (POST /auth/register devolve só o
   // usuário criado), então aqui também não se loga automaticamente.
   const register = useCallback(async (payload) => {
-    return request('/auth/register', { method: 'POST', body: payload, skipAuthRefresh: true });
+    const { data } = await request('/auth/register', {
+      method: 'POST',
+      body: payload,
+      skipAuthRefresh: true,
+    });
+
+    return data;
   }, []);
 
   const logout = useCallback(async () => {
