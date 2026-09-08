@@ -8,7 +8,17 @@ function validate(schema, source = 'body') {
       return next(new ApiError(400, 'Erro de validação', result.error.issues));
     }
 
-    req[source] = result.data;
+    // `req.query` é definido pelo Express 5 como getter sem setter: atribuir a
+    // ele não lança erro nem tem efeito, e o dado já validado/coagido pelo Zod
+    // seria descartado em silêncio (o controller receberia a string bruta). Por
+    // isso o resultado de uma query vai para uma propriedade própria, e os
+    // controllers dessas rotas leem de `req.validatedQuery`.
+    if (source === 'query') {
+      req.validatedQuery = result.data;
+    } else {
+      req[source] = result.data;
+    }
+
     next();
   };
 }
