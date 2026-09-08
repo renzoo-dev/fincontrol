@@ -1,18 +1,24 @@
 import { useState } from 'react';
-import { CalendarClock, Plus, Receipt } from 'lucide-react';
+import { CalendarClock, Plus, Receipt, Wallet } from 'lucide-react';
 import Amount from '@/components/Amount';
+import BankIcon from '@/components/BankIcon';
 import PageHeader from '@/components/layout/PageHeader';
 import EmptyState from '@/components/state/EmptyState';
 import ErrorState from '@/components/state/ErrorState';
 import LoadingState from '@/components/state/LoadingState';
 import TransactionModal from '@/components/transaction/TransactionModal';
+import TransactionRow from '@/components/transaction/TransactionRow';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
-import { PLACEHOLDER_ACCOUNTS, PLACEHOLDER_CATEGORIES, VIEW_STATE } from '@/lib/placeholder';
+import useApiQuery from '@/hooks/useApiQuery';
+import { formatMonthLabel } from '@/lib/format';
 
-// Sprint 09 entrega a estrutura; a Sprint 10 substitui VIEW_STATE e os zeros por
-// dados de GET /accounts e GET /transactions. Ver src/lib/placeholder.js.
+// Quantas linhas cada lista mostra. O corte é aqui, no cliente: a API ainda não
+// tem paginação (é assunto da Sprint 11) e, no volume do MVP, trazer a lista
+// inteira custa menos do que antecipar um parâmetro que esbarraria na limitação
+// conhecida do validate.js no Express 5 (ver docs/05-decisoes-tecnicas.md).
+const PREVIEW_SIZE = 5;
 
 function SummaryCard({ label, value, loading }) {
   return (
@@ -27,16 +33,80 @@ function SummaryCard({ label, value, loading }) {
   );
 }
 
-function ListSection({ title, icon, emptyTitle, emptyDescription }) {
+/**
+ * Um bloco de lista do dashboard, com os três estados.
+ *
+ * `loading && !data`: num refetch (depois de criar uma movimentação) os dados
+ * anteriores continuam na tela em vez de piscarem para skeleton.
+ */
+function TransactionList({ title, query, icon, emptyTitle, emptyDescription }) {
+  const { data, loading, error, refetch } = query;
+  const items = data?.slice(0, PREVIEW_SIZE) ?? [];
+
   return (
     <section className="flex flex-col gap-3">
       <h2 className="text-sm font-medium">{title}</h2>
-      {VIEW_STATE === 'loading' && <LoadingState variant="rows" count={3} label={title} />}
-      {VIEW_STATE === 'error' && (
-        <ErrorState error={null} title={`Não foi possível carregar ${title.toLowerCase()}`} />
+
+      {loading && !data && <LoadingState variant="rows" count={3} label={title} />}
+
+      {error && !data && (
+        <ErrorState
+          error={error}
+          title={`Não foi possível carregar ${title.toLowerCase()}`}
+          onRetry={refetch}
+        />
       )}
-      {VIEW_STATE === 'empty' && (
+
+      {data && items.length === 0 && (
         <EmptyState icon={icon} title={emptyTitle} description={emptyDescription} />
+      )}
+
+      {items.length > 0 && (
+        <ul>
+          {items.map((transaction) => (
+            <TransactionRow key={transaction.id} transaction={transaction} />
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+function AccountBalances({ query }) {
+  const { data, loading, error, refetch } = query;
+
+  return (
+    <section className="flex flex-col gap-3">
+      <h2 className="text-sm font-medium">Saldo por conta</h2>
+
+      {loading && !data && <LoadingState variant="accounts" count={2} label="Saldo por conta" />}
+
+      {error && !data && (
+        <ErrorState error={error} title="Não foi possível carregar suas contas" onRetry={refetch} />
+      )}
+
+      {data && data.length === 0 && (
+        <EmptyState
+          icon={Wallet}
+          title="Nenhuma conta cadastrada"
+          description="Cadastre uma conta para começar a registrar movimentações."
+        />
+      )}
+
+      {data && data.length > 0 && (
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          {data.map((account) => (
+            <Card key={account.id} size="sm" className="flex flex-row items-center gap-4 p-4">
+              <BankIcon slug={account.bankImg} className="size-10" />
+              <div className="min-w-0 flex-1">
+                <p className="truncate font-medium">{account.bankName}</p>
+                <p className="text-xs text-muted-foreground">Saldo atual</p>
+              </div>
+              {/* RN02: saldo é sempre calculado pelo backend, nunca editável aqui. */}
+              <Amount value={account.currentBalance} />
+            </Card>
+          ))}
+        </div>
       )}
     </section>
   );
@@ -44,7 +114,26 @@ function ListSection({ title, icon, emptyTitle, emptyDescription }) {
 
 function Dashboard() {
   const [modalOpen, setModalOpen] = useState(false);
-  const loading = VIEW_STATE === 'loading';
+
+  const summary = useApiQuery('/dashboard/summary');
+  const accounts = useApiQuery('/accounts');
+  const categories = useApiQuery('/categories');
+  const completed = useApiQuery('/transactions?status=COMPLETED');
+  const scheduled = useApiQuery('/transactions?status=SCHEDULED');
+
+  // Invalidação manual e explícita — consequência aceita de não usar TanStack
+  // Query (decisão da Sprint 09). As categorias ficam de fora de propósito:
+  // criar uma movimentação não muda a lista de categorias.
+  function handleCreated() {
+    summary.refetch();
+    accounts.refetch();
+    completed.refetch();
+    scheduled.refetch();
+  }
+
+  const totals = summary.data;
+  const totalsLoading = summary.loading && !totals;
+  const monthLabel = totals ? formatMonthLabel(totals.period.from) : null;
 
   return (
     <>
@@ -59,22 +148,47 @@ function Dashboard() {
         }
       />
 
-      <div className="mb-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <SummaryCard label="Saldo total" value="0.00" loading={loading} />
-        <SummaryCard label="Receitas do período" value="0.00" loading={loading} />
-        <SummaryCard label="Despesas do período" value="0.00" loading={loading} />
-        <SummaryCard label="Resultado do período" value="0.00" loading={loading} />
+      {summary.error && !totals && (
+        <ErrorState
+          className="mb-8"
+          error={summary.error}
+          title="Não foi possível carregar seus totais"
+          onRetry={summary.refetch}
+        />
+      )}
+
+      <div className="mb-2 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <SummaryCard label="Saldo total" value={totals?.totalBalance} loading={totalsLoading} />
+        <SummaryCard label="Receitas do período" value={totals?.income} loading={totalsLoading} />
+        {/* Despesa é magnitude, não saldo: vai positiva, sem sinal. Quem carrega
+            o sinal (e a cor de alerta do componente Amount) é o resultado. */}
+        <SummaryCard label="Despesas do período" value={totals?.expense} loading={totalsLoading} />
+        <SummaryCard label="Resultado do período" value={totals?.result} loading={totalsLoading} />
       </div>
 
+      {/* O período não é escolhido pelo usuário (mês corrente, decisão da Sprint
+          10), então dizer qual é ele evita que os números pareçam arbitrários. */}
+      {monthLabel && (
+        <p className="mb-8 text-xs text-muted-foreground">
+          Período: {monthLabel} — considera apenas movimentações já realizadas. Transferências entre
+          suas contas não entram como receita nem despesa.
+        </p>
+      )}
+
       <div className="flex flex-col gap-8">
-        <ListSection
+        <AccountBalances query={accounts} />
+
+        <TransactionList
           title="Últimas movimentações"
+          query={completed}
           icon={Receipt}
           emptyTitle="Nenhuma movimentação ainda"
           emptyDescription="Registre uma receita ou despesa para acompanhar seu saldo aqui."
         />
-        <ListSection
+
+        <TransactionList
           title="Próximas movimentações programadas"
+          query={scheduled}
           icon={CalendarClock}
           emptyTitle="Nada programado"
           emptyDescription="Movimentações com data futura aparecem aqui até a data chegar."
@@ -84,8 +198,9 @@ function Dashboard() {
       <TransactionModal
         open={modalOpen}
         onOpenChange={setModalOpen}
-        accounts={PLACEHOLDER_ACCOUNTS}
-        categories={PLACEHOLDER_CATEGORIES}
+        accounts={accounts.data ?? []}
+        categories={categories.data ?? []}
+        onCreated={handleCreated}
       />
     </>
   );

@@ -47,6 +47,12 @@ function formatDate(value) {
 // decisão da Sprint 08). O "hoje" que o formulário sugere precisa ser o mesmo, senão
 // um usuário viajando — ou um navegador com fuso diferente — sugeriria um dia que o
 // backend não considera hoje. 'en-CA' é o atalho para o formato YYYY-MM-DD.
+const monthFormatter = new Intl.DateTimeFormat('pt-BR', {
+  month: 'long',
+  year: 'numeric',
+  timeZone: 'UTC',
+});
+
 const APP_TIMEZONE = 'America/Sao_Paulo';
 
 const isoDateFormatter = new Intl.DateTimeFormat('en-CA', {
@@ -61,4 +67,20 @@ function todayISO() {
   return isoDateFormatter.format(new Date());
 }
 
-export { formatCurrency, formatDate, todayISO };
+/**
+ * Rótulo do mês de uma data "YYYY-MM-DD", ex: "setembro de 2026".
+ *
+ * Mesmo cuidado de `formatDate`: `new Date("2026-09-01")` é meia-noite UTC e, lido
+ * no fuso de Brasília, cairia em 31/08 — o rótulo mostraria o mês errado bem no
+ * primeiro dia do mês. Aqui as duas pontas ficam em UTC (`Date.UTC` na entrada,
+ * `timeZone: 'UTC'` no formatador), então não há conversão possível no caminho.
+ */
+function formatMonthLabel(value) {
+  const [year, month] = String(value).slice(0, 10).split('-');
+
+  if (!year || !month) return '';
+
+  return monthFormatter.format(new Date(Date.UTC(Number(year), Number(month) - 1, 1)));
+}
+
+export { formatCurrency, formatDate, formatMonthLabel, todayISO };

@@ -7,10 +7,11 @@ import ErrorState from '@/components/state/ErrorState';
 import LoadingState from '@/components/state/LoadingState';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
-import { VIEW_STATE } from '@/lib/placeholder';
+import useApiQuery from '@/hooks/useApiQuery';
 
-// Sprint 09 entrega a estrutura; a Sprint 10 troca VIEW_STATE por GET /accounts
-// e alimenta `accounts` com a resposta. Ver src/lib/placeholder.js.
+// Criar/editar/inativar conta pela tela ainda não existe: o CRUD de contas na
+// interface não está nas tarefas da Sprint 10. O botão abaixo é o lugar já
+// reservado para isso.
 
 function AccountCard({ account }) {
   return (
@@ -26,7 +27,9 @@ function AccountCard({ account }) {
   );
 }
 
-function Accounts({ accounts = [] }) {
+function Accounts() {
+  const { data: accounts, loading, error, refetch } = useApiQuery('/accounts');
+
   const newAccountButton = (
     <Button type="button">
       <Plus aria-hidden="true" />
@@ -42,15 +45,15 @@ function Accounts({ accounts = [] }) {
         action={newAccountButton}
       />
 
-      {VIEW_STATE === 'loading' && (
+      {loading && !accounts && (
         <LoadingState variant="accounts" count={3} label="Carregando contas" />
       )}
 
-      {VIEW_STATE === 'error' && (
-        <ErrorState error={null} title="Não foi possível carregar suas contas" />
+      {error && !accounts && (
+        <ErrorState error={error} title="Não foi possível carregar suas contas" onRetry={refetch} />
       )}
 
-      {VIEW_STATE === 'empty' && accounts.length === 0 && (
+      {accounts && accounts.length === 0 && (
         <EmptyState
           icon={Wallet}
           title="Nenhuma conta cadastrada"
@@ -59,7 +62,7 @@ function Accounts({ accounts = [] }) {
         />
       )}
 
-      {VIEW_STATE === 'empty' && accounts.length > 0 && (
+      {accounts && accounts.length > 0 && (
         <div className="flex flex-col gap-3">
           {accounts.map((account) => (
             <AccountCard key={account.id} account={account} />
