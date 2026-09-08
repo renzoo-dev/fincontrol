@@ -15,11 +15,14 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
+import useApiQuery from '@/hooks/useApiQuery';
 import { formatDate } from '@/lib/format';
-import { PLACEHOLDER_ACCOUNTS, PLACEHOLDER_CATEGORIES, VIEW_STATE } from '@/lib/placeholder';
 
-// Sprint 09 entrega a estrutura; a Sprint 10 troca VIEW_STATE por GET /transactions
-// e a Sprint 11 acrescenta filtros, ordenação e paginação. Ver src/lib/placeholder.js.
+// Filtros (período, tipo, categoria, conta), ordenação, paginação e
+// edição/exclusão a partir da tabela são da Sprint 11. Esta tela consome a API
+// desde já porque renderiza o mesmo modal do dashboard, que cria de verdade:
+// alimentá-lo com contas/categorias de exemplo mandaria ids inexistentes para o
+// backend e devolveria "Conta não encontrada" para quem só preencheu o formulário.
 
 // RN09: "programada" vs "realizada" é derivado da data pelo backend e chega
 // pronto no campo `status` — o frontend só exibe, nunca recalcula.
@@ -63,9 +66,9 @@ function TransactionsTable({ transactions }) {
               </TableCell>
               <TableCell>{transaction.description || '—'}</TableCell>
               {/* RN06: categoria e transferência são mutuamente exclusivas —
-                  uma perna de transferência não tem categoria. */}
-              <TableCell>{transaction.categoryName ?? 'Transferência'}</TableCell>
-              <TableCell>{transaction.accountName}</TableCell>
+                  uma perna de transferência chega com `category: null`. */}
+              <TableCell>{transaction.category?.name ?? 'Transferência'}</TableCell>
+              <TableCell>{transaction.account.bankName}</TableCell>
               <TableCell>
                 <StatusBadge status={transaction.status} />
               </TableCell>
@@ -85,8 +88,20 @@ function TransactionsTable({ transactions }) {
   );
 }
 
-function Transactions({ transactions = [] }) {
+function Transactions() {
   const [modalOpen, setModalOpen] = useState(false);
+
+  const transactions = useApiQuery('/transactions');
+  const accounts = useApiQuery('/accounts');
+  const categories = useApiQuery('/categories');
+
+  function handleCreated() {
+    transactions.refetch();
+    // As contas também: o saldo de cada uma mudou com a movimentação criada.
+    accounts.refetch();
+  }
+
+  const { data, loading, error, refetch } = transactions;
 
   const newTransactionButton = (
     <Button type="button" onClick={() => setModalOpen(true)}>
@@ -103,15 +118,19 @@ function Transactions({ transactions = [] }) {
         action={newTransactionButton}
       />
 
-      {VIEW_STATE === 'loading' && (
+      {loading && !data && (
         <LoadingState variant="rows" count={5} label="Carregando movimentações" />
       )}
 
-      {VIEW_STATE === 'error' && (
-        <ErrorState error={null} title="Não foi possível carregar as movimentações" />
+      {error && !data && (
+        <ErrorState
+          error={error}
+          title="Não foi possível carregar as movimentações"
+          onRetry={refetch}
+        />
       )}
 
-      {VIEW_STATE === 'empty' && transactions.length === 0 && (
+      {data && data.length === 0 && (
         <EmptyState
           icon={Receipt}
           title="Nenhuma movimentação registrada"
@@ -120,15 +139,14 @@ function Transactions({ transactions = [] }) {
         />
       )}
 
-      {VIEW_STATE === 'empty' && transactions.length > 0 && (
-        <TransactionsTable transactions={transactions} />
-      )}
+      {data && data.length > 0 && <TransactionsTable transactions={data} />}
 
       <TransactionModal
         open={modalOpen}
         onOpenChange={setModalOpen}
-        accounts={PLACEHOLDER_ACCOUNTS}
-        categories={PLACEHOLDER_CATEGORIES}
+        accounts={accounts.data ?? []}
+        categories={categories.data ?? []}
+        onCreated={handleCreated}
       />
     </>
   );
