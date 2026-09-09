@@ -5,6 +5,8 @@
   "scripts": {
     "dev": "node --watch --env-file=.env src/index.js",
     "start": "node --env-file=.env src/index.js",
+    "test": "node --env-file=.env.test --test --test-concurrency=1",
+    "test:db": "node --env-file=.env.test node_modules/prisma/build/index.js migrate deploy",
     "lint": "eslint .",
     "format": "prettier --write ."
   },

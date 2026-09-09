@@ -234,6 +234,13 @@ async function resetPassword({ token: rawToken, password }, { ip } = {}) {
 }
 
 module.exports = {
+  // Exportado para os testes de integração (Sprint 13) montarem um usuário
+  // autenticado sem passar por POST /auth/login: em NODE_ENV=test o
+  // RATE_LIMIT_MULTIPLIER é 1, e o loginLimiter (5 por 15 min) derrubaria a
+  // suíte com 429. Reimplementar o jwt.sign no helper criaria uma segunda
+  // fonte de verdade para o formato do token — os testes continuariam verdes
+  // depois de uma mudança no payload ou na expiração.
+  signAccessToken,
   register,
   login,
   refresh,
