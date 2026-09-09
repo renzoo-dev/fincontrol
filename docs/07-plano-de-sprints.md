@@ -312,14 +312,14 @@ Revisar o projeto como uma aplicação real (ver `06-seguranca.md` por completo)
 
 ### Tarefas
 
-- [ ] Revisar autorização em todos os endpoints.
-- [ ] Revisar validações de entrada.
-- [ ] Revisar exposição de IDs.
-- [ ] Configurar rate limiting (IP + usuário + endpoint + janela — não só por IP).
-- [ ] Revisar cookies/tokens.
-- [ ] Revisar CORS e headers de segurança.
-- [ ] Revisar logs (sem dados sensíveis).
-- [ ] Revisar variáveis de ambiente.
+- [x] Revisar autorização em todos os endpoints.
+- [x] Revisar validações de entrada.
+- [x] Revisar exposição de IDs.
+- [x] Configurar rate limiting (IP + usuário + endpoint + janela — não só por IP).
+- [x] Revisar cookies/tokens.
+- [x] Revisar CORS e headers de segurança.
+- [x] Revisar logs (sem dados sensíveis).
+- [x] Revisar variáveis de ambiente.
 
 ### Estudo
 

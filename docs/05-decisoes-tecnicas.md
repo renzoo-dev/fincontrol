@@ -774,12 +774,270 @@ o extrato inteiro para exibir 5 linhas seria desperdício introduzido nesta spri
 `frontend/src/components/ui/alert-dialog.jsx` (novo).
 **Sem migration** — nenhuma mudança em `schema.prisma`.
 
+### Sprint 12 — Segurança e hardening
+
+**Decisão: rate limiting com `express-rate-limit`, store em memória.** Fecha a decisão
+pendente "estratégia de rate limiting (mecanismo/lib específica)". Oito limitadores
+independentes em `backend/src/middlewares/rateLimit.js`:
+
+| Limitador | Rotas | Janela | Limite | Chave |
+|---|---|---|---|---|
+| `loginLimiter` | `POST /auth/login` | 15 min | 5 | IP + impressão digital do e-mail |
+| `registerLimiter` | `POST /auth/register` | 1 h | 5 | IP |
+| `passwordResetLimiter` | `POST /auth/forgot-password` | 1 h | 3 | IP + impressão digital do e-mail |
+| `tokenLimiter` | `POST /auth/verify-email`, `/auth/reset-password` | 1 h | 10 | IP |
+| `refreshLimiter` | `POST /auth/refresh` | 15 min | 30 | IP |
+| `logoutLimiter` | `POST /auth/logout` | 15 min | 20 | IP |
+| `writeLimiter` | escritas de `/accounts`, `/transactions`, `/transfers` | 15 min | 100 | `req.user.id` |
+| `apiLimiter` | todo o resto autenticado | 15 min | 300 | `req.user.id` |
+
+**Por quê:** `06-seguranca.md` exige explicitamente que a estratégia **não** seja "uma
+requisição por IP" — deve considerar IP, usuário, endpoint e janela. Um único limite
+global trataria igual dois abusos de formato oposto: força bruta de senha é pouca
+requisição contra o mesmo alvo, enquanto raspar o histórico é muita leitura de um usuário
+já autenticado.
+
+**Por que o e-mail entra na chave do login:** corta os dois lados de uma vez. Um atacante
+num único IP não consegue varrer muitas contas gastando uma cota compartilhada, e uma
+conta sob ataque não bloqueia os outros usuários que saem pelo mesmo IP (NAT corporativo,
+operadora móvel). Verificado: esgotado o limite de um alvo, outro e-mail do mesmo IP
+continua recebendo 401, não 429.
+
+**Alternativas avaliadas:** middleware próprio com `Map` em memória (zero dependência,
+mas reimplementaria headers `RateLimit-*`, limpeza de entradas velhas e normalização de
+IPv6 — justamente onde implementações caseiras erram) e `express-rate-limit` + Redis
+(contadores sobreviveriam a restart e a múltiplas réplicas, mas exigiria provisionar uma
+infra nova antes de existir o problema que ela resolve).
+
+**Limitação aceita conscientemente:** o store em memória zera a cada restart do backend e
+não é compartilhado entre réplicas. Serve o MVP (uma instância no Railway); trocar por
+Redis é substituir a opção `store` de `createLimiter`.
+
+**`trust proxy` é um número, nunca `true`.** `app.set('trust proxy', env.TRUST_PROXY_HOPS)`
+— `0` em desenvolvimento, `1` atrás do proxy do Railway. Esta é a parte que erra em
+silêncio: sem `trust proxy`, todo mundo atrás do proxy compartilha um IP e o limitador por
+IP vira global; com `trust proxy: true` (o valor que a maioria dos tutoriais mostra), o
+cliente forja `X-Forwarded-For` e escapa de qualquer limite por IP. Nenhum dos dois erros
+gera erro visível.
+
+---
+
+**Decisão: os limites são multiplicados em desenvolvimento, não desabilitados.**
+`RATE_LIMIT_MULTIPLIER` vale 20 em `development` e 1 em `production`/`test`, e pode ser
+sobrescrito por variável de ambiente.
+
+**Por quê:** o ciclo normal de teste manual (cadastrar, logar e relogar várias vezes na
+mesma sessão) esbarraria nos limites de produção o tempo todo. Multiplicar resolve isso
+mantendo os limitadores **montados** — desligá-los em dev esconderia justamente os
+defeitos que só aparecem quando o middleware roda (um `keyGenerator` que lança, uma ordem
+errada em relação ao `authenticate`), e eles estreariam em produção. `test` fica em 1 para
+que testes automatizados (Sprint 13) exercitem os limites reais.
+
+Para exercitar os limites reais localmente: `RATE_LIMIT_MULTIPLIER=1 npm run dev`.
+
+---
+
+**Decisão: headers de segurança escritos à mão, sem `helmet`.**
+`backend/src/middlewares/securityHeaders.js` define cinco headers, mais
+`app.disable('x-powered-by')`.
+
+| Header | Por quê |
+|---|---|
+| `X-Content-Type-Options: nosniff` | Impede o navegador de reinterpretar JSON com texto do usuário (ex.: descrição de movimentação) como HTML |
+| `Referrer-Policy: no-referrer` | Os paths carregam ids de recursos (`/transactions/<uuid>`); nenhum deve vazar como Referer |
+| `X-Frame-Options: DENY` | Clickjacking, sem exigir uma política CSP completa só por `frame-ancestors` |
+| `Cross-Origin-Resource-Policy: same-origin` | Impede outra origem de embutir as respostas como recurso — caminho que o CORS sozinho não fecha |
+| `Strict-Transport-Security` (só em produção) | Em dev gravaria HSTS para `localhost`, forçando https inclusive em outros projetos na mesma porta |
+
+**Por quê não helmet:** esta API responde exclusivamente JSON e nunca renderiza HTML, então
+a maior parte do que o helmet configura (CSP, COEP, Origin-Agent-Cluster, controle de DNS
+prefetch) não tem superfície para agir. Cinco headers explícitos e comentados são menos
+código total que a configuração de ajuste do helmet, sem dependência nova, e cada um fica
+justificado — que é o objetivo de aprendizado da sprint.
+
+---
+
+**Decisão: eventos de segurança em log JSON no console (`backend/src/utils/securityLog.js`).**
+Eventos registrados: `AUTH_LOGIN_SUCCESS`, `AUTH_LOGIN_FAILURE`, `AUTH_REGISTER`,
+`AUTH_EMAIL_VERIFIED`, `AUTH_PASSWORD_RESET_REQUESTED`, `AUTH_PASSWORD_RESET`,
+`AUTH_REFRESH_REJECTED`, `RATE_LIMIT_EXCEEDED`.
+
+Campos permitidos: `event`, `timestamp`, `userId`, `ip`, `emailFingerprint`, `reason`.
+**Nunca** senha, token, corpo de requisição ou e-mail em texto puro — a assinatura de
+`logSecurityEvent` é o ponto de controle, então acrescentar um campo novo exige passar por
+uma decisão consciente ali, não no ponto de chamada.
+
+**O problema que a impressão digital resolve:** `AUTH_LOGIN_FAILURE` contra um e-mail que
+não corresponde a nenhum usuário não tem `userId` para agrupar. Sem identificar o alvo, o
+log não distingue "300 tentativas contra 300 contas diferentes" (varredura de credenciais
+vazadas) de "300 tentativas contra 1 conta" (força bruta dirigida) — que pedem respostas
+operacionais diferentes.
+
+**Por que HMAC e não SHA-256 puro:** o espaço de e-mails é pequeno e enumerável, então um
+hash sem chave seria revertido por dicionário em segundos por quem obtivesse os logs — o
+que devolveria ao log exatamente o dado que se queria manter fora dele. A chave é
+**derivada** de `JWT_ACCESS_SECRET` com um rótulo próprio (`fincontrol:log-fingerprint:v1`),
+em vez de usar o segredo direto: separação de domínio, e nenhuma variável de ambiente nova.
+Truncado em 16 hex (64 bits). **Limitação:** a impressão digital muda se
+`JWT_ACCESS_SECRET` for rotacionado — a correlação vale dentro de uma geração de segredo.
+
+**`reason` distingue `usuario_inexistente` de `senha_incorreta`.** A resposta ao cliente
+continua idêntica nos dois casos (não revelar se o e-mail existe), mas o log distingue,
+porque a resposta operacional é diferente.
+
+**Higiene dos logs existentes:** `errorHandler` fazia `console.error(err)` para tudo,
+inclusive 4xx — um "e-mail inválido" imprimia dezenas de linhas de stack e afogava no
+ruído o 500 que de fato importa. Agora stack completo só em 5xx; 4xx vira uma linha
+`[aviso]`. `requestLogger` continua registrando `originalUrl` com query string: hoje nenhum
+token trafega em query, e **isso passa a ser regra** — nenhuma rota futura deve aceitar
+token ou segredo por query string.
+
+**Por que só console:** o destino de agregação é decisão pendente (observabilidade). JSON
+em vez de texto livre porque um coletor futuro indexa campos sem parser próprio, e porque
+nenhum valor com espaço quebra a linha em colunas erradas.
+
+---
+
+**Decisão: validação das variáveis de ambiente no boot (`backend/src/config/env.js`).**
+Schema Zod validado antes do `listen`; o processo morre com a lista do que falta. Passa a
+ser a única fonte de configuração — nada mais no backend lê `process.env`.
+
+**Por quê:** os dois erros mais prováveis de configuração se manifestavam tarde e de forma
+enganosa. `JWT_ACCESS_SECRET` ausente: o servidor subia e só quebrava com 500 na primeira
+tentativa de login. `FRONTEND_URL` ausente: `cors({ origin: undefined })` cai no default
+permissivo do pacote — combinado com `credentials: true`, qualquer site poderia chamar a
+API com o cookie de refresh do usuário.
+
+Validações não óbvias: `JWT_ACCESS_SECRET` com mínimo de 32 caracteres e recusa do
+placeholder do `.env.example` quando `NODE_ENV=production`; `*_EXPIRES_IN` no formato
+`^\d+[smhd]$`, o mesmo que `auth.service.js#parseDurationMs` sabe interpretar — sem isso um
+valor como `15min` só apareceria como `NaN` na expiração de um token já emitido.
+
+---
+
+**Decisão: `sameSite` do cookie de refresh varia por ambiente.** Produção usa
+`sameSite: 'none'` + `secure: true`; desenvolvimento continua `lax`. Fecha o "revisitar ao
+fazer deploy" registrado na Sprint 04.
+
+**Por quê:** em produção o frontend (Vercel) e a API (Railway) ficam em domínios
+diferentes — sites diferentes para o navegador. Com `lax`, o cookie de refresh
+simplesmente não seria enviado e a sessão morreria a cada reload.
+
+**`clearCookie` recebe os mesmos atributos.** Sem `path`/`sameSite`/`secure` batendo com os
+do cookie original, o navegador entende que é outro cookie e o antigo continua gravado — o
+logout pareceria funcionar sem ter apagado nada.
+
+**Trade-off aceito e registrado:** `sameSite: 'none'` abre mão da proteção CSRF implícita
+que o `lax` dava ao `POST /auth/refresh`. O impacto real é baixo: a resposta não é legível
+cross-origin (o CORS libera uma origem só) e a rotação single-use faz um refresh forjado
+apenas derrubar a sessão da vítima, sem entregar token ao atacante. Token CSRF dedicado
+fica fora do MVP.
+
+---
+
+**Decisão: parâmetros de rota validados (`backend/src/schemas/param.schema.js`).**
+`:id` e `:transferId` passam por `validate(schema, 'params')` — o middleware já existia
+desde a Sprint 03 e não precisou mudar (`req.params` é gravável no Express 5.2.1,
+verificado).
+
+**Por que não era só falta de rigor:** como todo id é UUID v7 em coluna `@db.Uuid`, um
+valor malformado não resulta em "não encontrado" — o Postgres recusa o cast, o Prisma lança
+**P2023**, e a requisição virava **500**, com a mensagem do Prisma e o stack no corpo fora
+de produção. Verificado antes e depois: `GET /accounts/nao-e-uuid` era 500, agora é 400.
+
+**Junto:** `errorHandler` passou a mapear os códigos do Prisma que o próprio arquivo já
+marcava como TODO — P2002 → 409, P2003 → 409, P2023 → 400, P2025 → 404 — como rede de
+proteção para ids que chegam por outro caminho. E `express.json({ limit: '100kb' })` ficou
+explícito, em vez de depender do default implícito da lib.
+
+---
+
+**Correção de integridade: `/transactions/:id` recusa pernas de transferência.**
+`PATCH` e `DELETE` devolvem 400 apontando `/transfers/:transferId`; `GET` continua liberado.
+
+**O furo:** `getTransactionOwned` não filtrava `transferId`, então era possível editar o
+valor, a data ou a conta de **um** lado de uma transferência, ou soft-deletar só um lado —
+deixando um `IN` órfão sem `OUT`, exatamente o que o critério de conclusão da Sprint 07
+proíbe. Pior: como `updateTransactionSchema` aceita `categoryId`, dava para tentar pôr
+categoria numa perna, o que bate no CHECK XOR do banco (RN06) e virava 500.
+
+**Por que `GET` fica liberado:** ler uma perna não quebra invariante nenhum, e o histórico
+já as lista normalmente desde a Sprint 11.
+
+---
+
+**Detalhe: as issues do Zod são enxugadas antes de sair
+(`backend/src/utils/validationIssues.js`).** Uma issue crua carrega o regex compilado de um
+`z.uuid()`, o tipo esperado e a origem — detalhes internos que descrevem o funcionamento da
+API para quem só mandou um campo errado. O cliente recebe `path`, `message` e `code`;
+`frontend/src/lib/formErrors.js` usa exclusivamente `path` e `message`, então nada quebrou.
+
+---
+
+**Detalhe: `qs` atualizado de 6.15.3 para 6.16.0.** `npm audit` acusou duas falhas
+(bypass do array-limit e negação de serviço via `isBuffer`) num pacote que está no caminho
+de runtime do Express — é ele que analisa a query string de toda requisição, inclusive os
+filtros da Sprint 11. Resolvido com `npm audit fix` (não-quebrante), e a regressão dos
+filtros confirma que a análise de query continua correta.
+
+**Não corrigido, conscientemente:** restam 3 alertas em `deepmerge-ts`, que chega via
+`@prisma/config` → `prisma`. É **devDependency** (só o CLI de migrations, nunca o runtime da
+API), e o "conserto" que o npm oferece é um downgrade do Prisma para 6.12.0 — mudança
+quebrante para evitar uma exaustão de pilha só alcançável por arquivos de configuração que
+nós mesmos escrevemos. Revisitar quando o Prisma publicar uma versão com a dependência
+atualizada.
+
+---
+
+**Confirmado sem alteração** (as tarefas da sprint que a auditoria fechou como já corretas):
+
+- **Autorização por recurso (RN12):** toda rota de recurso tem `router.use(authenticate)` e
+  todo service escopa por `userId` — `getAccountOwned`, `getTransactionOwned`,
+  `getTransferLegsOwned`, e o `where` de listagem com `account: { userId }`. Nenhum endpoint
+  confia só no id recebido. Verificado com dois usuários: 404 em `GET`, `PATCH` e `DELETE`
+  cruzados, e lista vazia (nunca dado alheio) ao filtrar por id de outro usuário.
+- **Exposição de ids:** UUID v7 + whitelist nas funções `sanitize*` — `userId`,
+  `passwordHash` e `deletedAt` nunca saem na resposta.
+- **Validação de corpo:** Zod com `.strict()` em todos os schemas de escrita. As issues do
+  Zod v4 **não** ecoam o valor recebido, então não havia vazamento de senha em `details`.
+- **SQL injection:** todo acesso é Prisma parametrizado; o único `$queryRaw` é o `SELECT 1`
+  literal do health check.
+- **Segredos:** nenhum `.env` versionado, verificado também no histórico do Git.
+- **Frontend:** nenhum `dangerouslySetInnerHTML`, `innerHTML` ou `eval`.
+
+---
+
+**Decisões de produto levantadas e deliberadamente FORA desta sprint** (mudam contrato ou
+UX, não são hardening):
+
+1. **`POST /auth/register` permite enumerar e-mails** — devolve 409 quando o e-mail já tem
+   conta, enquanto `forgot-password` foi escrito para não vazar isso. Esconder exigiria
+   responder 201 genérico e mandar um e-mail "você já tem conta".
+2. **Login não exige `emailVerified`** — o fluxo de verificação existe e funciona, mas nada
+   bloqueia o acesso de quem não verificou. `06-seguranca.md` não diz que deve bloquear.
+3. **Sem detecção de reuso de refresh token** — a rotação revoga o antigo, mas um token
+   roubado e já usado apenas recebe 401; não dispara revogação de toda a família.
+4. **Access token continua válido até 15 min após logout ou reset de senha** — inerente ao
+   JWT stateless escolhido na Sprint 04. O refresh é revogado na hora; o access não.
+
+**Onde é aplicado:** `backend/src/config/env.js` (novo),
+`backend/src/middlewares/rateLimit.js` (novo), `backend/src/middlewares/securityHeaders.js`
+(novo), `backend/src/schemas/param.schema.js` (novo), `backend/src/utils/securityLog.js`
+(novo), `backend/src/utils/validationIssues.js` (novo); `backend/src/app.js`,
+`backend/src/index.js`, `backend/src/middlewares/errorHandler.js`,
+`backend/src/middlewares/validate.js`, `backend/src/middlewares/authenticate.js`,
+`backend/src/routes/` (as 6 rotas), `backend/src/controllers/auth.controller.js`,
+`backend/src/services/auth.service.js`, `backend/src/services/transaction.service.js`,
+`backend/src/utils/date.js`, `backend/src/utils/mailer.js`, `backend/package.json`,
+`backend/.env.example`.
+**Sem migration** — nenhuma mudança em `schema.prisma`. **Sem alteração no frontend** —
+`api.js` já propaga `error.message`, então o 429 aparece com a mensagem correta.
+
 ## Decisões pendentes
 
 Estas ainda não foram tomadas — devem ser avaliadas conforme o objetivo do projeto e o que o desenvolvedor quer aprender, não por preferência pessoal ou "melhor prática" genérica. Serão discutidas na sprint técnica correspondente.
 
 - Estratégia de cache.
-- Estratégia de rate limiting (mecanismo/lib específica).
 - Provedor de serviço de e-mail.
 - Provedor de deploy / hospedagem.
 - CI/CD.
