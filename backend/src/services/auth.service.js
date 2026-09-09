@@ -1,9 +1,11 @@
 const jwt = require('jsonwebtoken');
 const prisma = require('../lib/prisma');
+const env = require('../config/env');
 const ApiError = require('../utils/ApiError');
 const { hashPassword, comparePassword } = require('../utils/password');
 const { generateRandomToken, hashToken } = require('../utils/crypto');
 const { sendEmail } = require('../utils/mailer');
+const { EVENTS, logSecurityEvent, fingerprintEmail } = require('../utils/securityLog');
 
 const EMAIL_VERIFICATION_EXPIRES_MS = 24 * 60 * 60 * 1000;
 const PASSWORD_RESET_EXPIRES_MS = 60 * 60 * 1000;
@@ -32,14 +34,14 @@ function sanitizeUser(user) {
 }
 
 function signAccessToken(userId) {
-  return jwt.sign({ sub: userId }, process.env.JWT_ACCESS_SECRET, {
-    expiresIn: process.env.JWT_ACCESS_EXPIRES_IN,
+  return jwt.sign({ sub: userId }, env.JWT_ACCESS_SECRET, {
+    expiresIn: env.JWT_ACCESS_EXPIRES_IN,
   });
 }
 
 async function issueRefreshToken(userId) {
   const rawToken = generateRandomToken();
-  const expiresAt = new Date(Date.now() + parseDurationMs(process.env.JWT_REFRESH_EXPIRES_IN));
+  const expiresAt = new Date(Date.now() + parseDurationMs(env.JWT_REFRESH_EXPIRES_IN));
 
   await prisma.refreshToken.create({
     data: { userId, tokenHash: hashToken(rawToken), expiresAt },
@@ -70,7 +72,7 @@ async function findActiveToken(rawToken, type) {
   return token;
 }
 
-async function register({ name, email, password }) {
+async function register({ name, email, password }, { ip } = {}) {
   const passwordHash = await hashPassword(password);
 
   const user = await prisma.user.create({ data: { name, email, passwordHash } });
@@ -88,15 +90,34 @@ async function register({ name, email, password }) {
     body: `Token de verificação: ${rawToken}`,
   });
 
+  logSecurityEvent(EVENTS.REGISTER, { userId: user.id, ip });
+
   return sanitizeUser(user);
 }
 
-async function login({ email, password }) {
+async function login({ email, password }, { ip } = {}) {
   const user = await prisma.user.findFirst({ where: { email, deletedAt: null } });
 
   if (!user || !(await comparePassword(password, user.passwordHash))) {
+    // A resposta ao cliente continua a mesma nos dois casos (não revelar se o
+    // e-mail existe), mas o LOG distingue — porque a resposta operacional é
+    // diferente: senha errada numa conta real é força bruta dirigida; e-mail
+    // inexistente em volume é varredura de credenciais vazadas.
+    //
+    // Sem userId (o usuário pode nem existir), a impressão digital do e-mail é
+    // a única forma de agrupar tentativas contra o mesmo alvo. Nunca o e-mail
+    // em texto puro — ver utils/securityLog.js.
+    logSecurityEvent(EVENTS.LOGIN_FAILURE, {
+      userId: user?.id ?? null,
+      ip,
+      emailFingerprint: fingerprintEmail(email),
+      reason: user ? 'senha_incorreta' : 'usuario_inexistente',
+    });
+
     throw new ApiError(401, 'Credenciais inválidas');
   }
+
+  logSecurityEvent(EVENTS.LOGIN_SUCCESS, { userId: user.id, ip });
 
   const accessToken = signAccessToken(user.id);
   const { rawToken: refreshToken, expiresAt: refreshTokenExpiresAt } = await issueRefreshToken(user.id);
@@ -104,10 +125,13 @@ async function login({ email, password }) {
   return { user: sanitizeUser(user), accessToken, refreshToken, refreshTokenExpiresAt };
 }
 
-async function refresh(rawToken) {
+async function refresh(rawToken, { ip } = {}) {
   const existingToken = await findActiveRefreshToken(rawToken);
 
   if (!existingToken) {
+    // Vale registrar mesmo sendo comum (cookie expirado): um volume anormal
+    // daqui é o sinal de que alguém está tentando reusar tokens revogados.
+    logSecurityEvent(EVENTS.REFRESH_REJECTED, { ip });
     throw new ApiError(401, 'Sessão inválida ou expirada');
   }
 
@@ -143,7 +167,7 @@ async function getMe(userId) {
   return sanitizeUser(user);
 }
 
-async function verifyEmail(rawToken) {
+async function verifyEmail(rawToken, { ip } = {}) {
   const token = await findActiveToken(rawToken, 'EMAIL_VERIFICATION');
 
   if (!token) {
@@ -154,14 +178,25 @@ async function verifyEmail(rawToken) {
     prisma.user.update({ where: { id: token.userId }, data: { emailVerified: true } }),
     prisma.token.update({ where: { id: token.id }, data: { usedAt: new Date() } }),
   ]);
+
+  logSecurityEvent(EVENTS.EMAIL_VERIFIED, { userId: token.userId, ip });
 }
 
-async function forgotPassword(email) {
+async function forgotPassword(email, { ip } = {}) {
   const user = await prisma.user.findFirst({ where: { email, deletedAt: null } });
 
   if (!user) {
+    // Silêncio para o cliente (não revelar se o e-mail existe), mas registrado:
+    // pedidos repetidos contra e-mails inexistentes são sondagem de cadastro.
+    logSecurityEvent(EVENTS.PASSWORD_RESET_REQUESTED, {
+      ip,
+      emailFingerprint: fingerprintEmail(email),
+      reason: 'usuario_inexistente',
+    });
     return;
   }
+
+  logSecurityEvent(EVENTS.PASSWORD_RESET_REQUESTED, { userId: user.id, ip });
 
   const rawToken = generateRandomToken();
   const expiresAt = new Date(Date.now() + PASSWORD_RESET_EXPIRES_MS);
@@ -177,7 +212,7 @@ async function forgotPassword(email) {
   });
 }
 
-async function resetPassword({ token: rawToken, password }) {
+async function resetPassword({ token: rawToken, password }, { ip } = {}) {
   const token = await findActiveToken(rawToken, 'PASSWORD_RESET');
 
   if (!token) {
@@ -194,6 +229,8 @@ async function resetPassword({ token: rawToken, password }) {
       data: { revokedAt: new Date() },
     }),
   ]);
+
+  logSecurityEvent(EVENTS.PASSWORD_RESET, { userId: token.userId, ip });
 }
 
 module.exports = {
