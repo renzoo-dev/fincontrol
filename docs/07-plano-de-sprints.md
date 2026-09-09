@@ -33,15 +33,15 @@ Criar a base do repositório único, com `frontend/` e `backend/` como subpastas
 
 ### Tarefas
 
-- [ ] Inicializar repositório Git na raiz (`FinControl/`), já contendo `CLAUDE.md` e `docs/`.
-- [ ] **Você cria** o repositório remoto no GitHub (vazio, sem README/`.gitignore`) e conecta com `git remote add origin` + `git push` — não delegar essa parte ao Claude Code.
-- [ ] Criar estrutura de pastas `frontend/` e `backend/`.
-- [ ] Configurar `.gitignore` na raiz, cobrindo os dois lados (`node_modules`, `.env`, `dist/`, `build/`).
-- [ ] Criar `.env.example` em `backend/` (`DATABASE_URL`, `JWT_SECRET` como placeholder, `PORT`) e em `frontend/` (`VITE_API_URL`).
-- [ ] Definir padrão de commits: Conventional Commits em inglês, com escopo `frontend`/`backend` quando a sprint tocar os dois lados.
-- [ ] Configurar lint (ESLint) e formatter (Prettier) — uma configuração em cada subpasta.
-- [ ] Criar `README.md` inicial na raiz.
-- [ ] Definir estratégia de branches: `main` protegida, uma branch por sprint (`feature/sprint-XX-nome`), merge via PR.
+- [x] Inicializar repositório Git na raiz (`FinControl/`), já contendo `CLAUDE.md` e `docs/`.
+- [x] **Você cria** o repositório remoto no GitHub (vazio, sem README/`.gitignore`) e conecta com `git remote add origin` + `git push` — não delegar essa parte ao Claude Code.
+- [x] Criar estrutura de pastas `frontend/` e `backend/`.
+- [x] Configurar `.gitignore` na raiz, cobrindo os dois lados (`node_modules`, `.env`, `dist/`, `build/`).
+- [x] Criar `.env.example` em `backend/` (`DATABASE_URL`, `JWT_SECRET` como placeholder, `PORT`) e em `frontend/` (`VITE_API_URL`).
+- [x] Definir padrão de commits: Conventional Commits em inglês, com escopo `frontend`/`backend` quando a sprint tocar os dois lados.
+- [x] Configurar lint (ESLint) e formatter (Prettier) — uma configuração em cada subpasta.
+- [x] Criar `README.md` inicial na raiz.
+- [x] Definir estratégia de branches: `main` protegida, uma branch por sprint (`feature/sprint-XX-nome`), merge via PR.
 
 ### Estudo
 
@@ -61,11 +61,11 @@ Confirmar, em código de configuração, as decisões já registradas em `04-arq
 
 ### Tarefas
 
-- [ ] Inicializar projeto Vite + React em `frontend/`.
-- [ ] Inicializar projeto Node + Express em `backend/`.
-- [ ] Instalar e configurar Prisma em `backend/` (sem gerar schema ainda).
-- [ ] Configurar conexão inicial com PostgreSQL local.
-- [ ] Registrar em `05-decisoes-tecnicas.md` qualquer decisão nova tomada nesta sprint (ex: versão exata de dependências).
+- [x] Inicializar projeto Vite + React em `frontend/`.
+- [x] Inicializar projeto Node + Express em `backend/`.
+- [x] Instalar e configurar Prisma em `backend/` (sem gerar schema ainda).
+- [x] Configurar conexão inicial com PostgreSQL local.
+- [x] Registrar em `05-decisoes-tecnicas.md` qualquer decisão nova tomada nesta sprint (ex: versão exata de dependências).
 
 ### Estudo
 
@@ -85,17 +85,17 @@ Modelar fisicamente o domínio já definido em `03-modelo-de-dados.md`.
 
 ### Tarefas
 
-- [ ] Modelar `User`.
-- [ ] Modelar `Account` (sem entidade `Bank` — `bankName` e `bankImg` como campos da própria `Account`).
-- [ ] Modelar `Category`.
-- [ ] Modelar `Transaction` (sem coluna `status` — programada/realizada é sempre derivado comparando `date` com a data atual).
-- [ ] Modelar relações (`User 1:N Account`, `Account 1:N Transaction`, `Category 1:N Transaction`).
-- [ ] Definir enums necessários (`Category.type`: `INCOME`/`EXPENSE`; `Transaction.direction`: `IN`/`OUT`).
-- [ ] Definir tipo decimal exato para valores monetários (`NUMERIC`, com precisão/escala a decidir).
-- [ ] Definir estratégia de ID não sequencial.
-- [ ] Definir índices e constraints (`amount > 0`, `initialBalance >= 0`, `categoryId XOR transferId`, foreign keys).
-- [ ] Criar schema Prisma e migrations.
-- [ ] Criar seed de categorias pré-definidas (INCOME e EXPENSE) — **sem seed de bancos**.
+- [x] Modelar `User`.
+- [x] Modelar `Account` (sem entidade `Bank` — `bankName` e `bankImg` como campos da própria `Account`).
+- [x] Modelar `Category`.
+- [x] Modelar `Transaction` (sem coluna `status` — programada/realizada é sempre derivado comparando `date` com a data atual).
+- [x] Modelar relações (`User 1:N Account`, `Account 1:N Transaction`, `Category 1:N Transaction`).
+- [x] Definir enums necessários (`Category.type`: `INCOME`/`EXPENSE`; `Transaction.direction`: `IN`/`OUT`).
+- [x] Definir tipo decimal exato para valores monetários (`NUMERIC`, com precisão/escala a decidir).
+- [x] Definir estratégia de ID não sequencial.
+- [x] Definir índices e constraints (`amount > 0`, `initialBalance >= 0`, `categoryId XOR transferId`, foreign keys).
+- [x] Criar schema Prisma e migrations.
+- [x] Criar seed de categorias pré-definidas (INCOME e EXPENSE) — **sem seed de bancos**.
 
 ### Estudo
 
@@ -115,14 +115,14 @@ Criar a infraestrutura da API.
 
 ### Tarefas
 
-- [ ] Criar servidor Express.
-- [ ] Configurar conexão com PostgreSQL via Prisma.
-- [ ] Criar estrutura de módulos (routes, controllers, services).
-- [ ] Criar tratamento global de erros.
-- [ ] Criar validação de entrada.
-- [ ] Padronizar formato das respostas da API.
-- [ ] Criar health check.
-- [ ] Criar logging básico.
+- [x] Criar servidor Express.
+- [x] Configurar conexão com PostgreSQL via Prisma.
+- [x] Criar estrutura de módulos (routes, controllers, services).
+- [x] Criar tratamento global de erros.
+- [x] Criar validação de entrada.
+- [x] Padronizar formato das respostas da API.
+- [x] Criar health check.
+- [x] Criar logging básico.
 
 ### Estudo
 
@@ -138,14 +138,14 @@ Permitir que usuários criem e acessem suas contas.
 
 ### Tarefas
 
-- [ ] Cadastro com hash seguro de senha.
-- [ ] Login e logout.
-- [ ] Sessão/credencial (estratégia exata a decidir — ver decisões pendentes em `05-decisoes-tecnicas.md`).
-- [ ] Middleware de autenticação.
-- [ ] Verificação de e-mail.
-- [ ] Recuperação de senha.
-- [ ] Expiração de credenciais.
-- [ ] Proteção de endpoints (autorização — ver `06-seguranca.md`).
+- [x] Cadastro com hash seguro de senha.
+- [x] Login e logout.
+- [x] Sessão/credencial (estratégia exata a decidir — ver decisões pendentes em `05-decisoes-tecnicas.md`).
+- [x] Middleware de autenticação.
+- [x] Verificação de e-mail.
+- [x] Recuperação de senha.
+- [x] Expiração de credenciais.
+- [x] Proteção de endpoints (autorização — ver `06-seguranca.md`).
 
 ### Estudo
 
@@ -165,11 +165,11 @@ Permitir que o usuário controle suas contas.
 
 ### Tarefas
 
-- [ ] Listar contas.
-- [ ] Criar conta (`bankName`, `bankImg`, `initialBalance`).
-- [ ] Editar conta.
-- [ ] Inativar conta (soft delete via `deletedAt`).
-- [ ] Calcular saldo atual (RN02) — nunca editável diretamente.
+- [x] Listar contas.
+- [x] Criar conta (`bankName`, `bankImg`, `initialBalance`).
+- [x] Editar conta.
+- [x] Inativar conta (soft delete via `deletedAt`).
+- [x] Calcular saldo atual (RN02) — nunca editável diretamente.
 
 ### Estudo
 
@@ -185,12 +185,12 @@ Implementar o núcleo financeiro.
 
 ### Tarefas
 
-- [ ] Criar receita e despesa (`categoryId` obrigatório, `transferId` nulo — RN06).
-- [ ] Validar `amount` sempre positivo + `direction` (RN07).
-- [ ] Validar compatibilidade entre `Category.type` e o tipo de movimentação (RN05).
-- [ ] Editar (RN10).
-- [ ] Excluir com soft delete e recálculo de saldo (RN11).
-- [ ] Validar valores monetários (sem float — `NUMERIC`).
+- [x] Criar receita e despesa (`categoryId` obrigatório, `transferId` nulo — RN06).
+- [x] Validar `amount` sempre positivo + `direction` (RN07).
+- [x] Validar compatibilidade entre `Category.type` e o tipo de movimentação (RN05).
+- [x] Editar (RN10).
+- [x] Excluir com soft delete e recálculo de saldo (RN11).
+- [x] Validar valores monetários (sem float — `NUMERIC`).
 
 ### Estudo
 
@@ -206,11 +206,11 @@ Permitir movimentação entre contas próprias.
 
 ### Tarefas
 
-- [ ] Criar transferência como duas `Transaction`s ligadas por `transferId` (RN08).
-- [ ] Validar conta de origem ≠ conta de destino (RN04).
-- [ ] Garantir atomicidade via transação de banco de dados (rollback se uma parte falhar).
-- [ ] Garantir que transferência não entra no resultado financeiro global (RN03).
-- [ ] Editar e excluir mantendo as duas `Transaction`s consistentes entre si.
+- [x] Criar transferência como duas `Transaction`s ligadas por `transferId` (RN08).
+- [x] Validar conta de origem ≠ conta de destino (RN04).
+- [x] Garantir atomicidade via transação de banco de dados (rollback se uma parte falhar).
+- [x] Garantir que transferência não entra no resultado financeiro global (RN03).
+- [x] Editar e excluir mantendo as duas `Transaction`s consistentes entre si.
 
 ### Estudo
 
@@ -230,11 +230,11 @@ Permitir movimentações futuras sem alterar prematuramente o saldo atual (RN09)
 
 ### Tarefas
 
-- [ ] Criar transação com `date` futura.
-- [ ] Calcular dinamicamente se uma transação é "programada" ou "realizada" (comparando `date` com a data atual — **não gravar campo `status`**).
-- [ ] Exibir próximas movimentações programadas.
-- [ ] Garantir que transação futura não entra no cálculo de saldo até a data chegar.
-- [ ] Testar a virada automática (mudança de data) via consulta, não via job.
+- [x] Criar transação com `date` futura.
+- [x] Calcular dinamicamente se uma transação é "programada" ou "realizada" (comparando `date` com a data atual — **não gravar campo `status`**).
+- [x] Exibir próximas movimentações programadas.
+- [x] Garantir que transação futura não entra no cálculo de saldo até a data chegar.
+- [x] Testar a virada automática (mudança de data) via consulta, não via job.
 
 ### Estudo
 
@@ -254,13 +254,13 @@ Construir a experiência visual principal.
 
 ### Tarefas
 
-- [ ] Layout principal e navegação.
-- [ ] Página de login e cadastro.
-- [ ] Dashboard (estrutura, sem dados ainda).
-- [ ] Tela de contas.
-- [ ] Tela de movimentações.
-- [ ] Modal de movimentação (receita/despesa/transferência).
-- [ ] Estados de loading, vazio e erro.
+- [x] Layout principal e navegação.
+- [x] Página de login e cadastro.
+- [x] Dashboard (estrutura, sem dados ainda).
+- [x] Tela de contas.
+- [x] Tela de movimentações.
+- [x] Modal de movimentação (receita/despesa/transferência).
+- [x] Estados de loading, vazio e erro.
 
 ### Estudo
 
