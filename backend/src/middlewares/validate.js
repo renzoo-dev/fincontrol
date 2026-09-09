@@ -1,11 +1,12 @@
 const ApiError = require('../utils/ApiError');
+const { toValidationDetails } = require('../utils/validationIssues');
 
 function validate(schema, source = 'body') {
   return (req, res, next) => {
     const result = schema.safeParse(req[source]);
 
     if (!result.success) {
-      return next(new ApiError(400, 'Erro de validação', result.error.issues));
+      return next(new ApiError(400, 'Erro de validação', toValidationDetails(result.error.issues)));
     }
 
     // `req.query` é definido pelo Express 5 como getter sem setter: atribuir a
