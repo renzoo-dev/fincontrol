@@ -1,4 +1,5 @@
 const jwt = require('jsonwebtoken');
+const env = require('../config/env');
 const ApiError = require('../utils/ApiError');
 
 function authenticate(req, res, next) {
@@ -11,7 +12,7 @@ function authenticate(req, res, next) {
   const accessToken = authHeader.slice('Bearer '.length);
 
   try {
-    const payload = jwt.verify(accessToken, process.env.JWT_ACCESS_SECRET);
+    const payload = jwt.verify(accessToken, env.JWT_ACCESS_SECRET);
     req.user = { id: payload.sub };
     next();
   } catch {
