@@ -1033,6 +1033,120 @@ UX, não são hardening):
 **Sem migration** — nenhuma mudança em `schema.prisma`. **Sem alteração no frontend** —
 `api.js` já propaga `error.message`, então o 429 aparece com a mensagem correta.
 
+### Sprint 13 — Estratégia de testes automatizados
+
+Até aqui o projeto não tinha nenhum teste automatizado, e "estratégia de testes" era uma
+decisão pendente registrada abaixo. Ela foi tomada nesta sprint.
+
+---
+
+**Decisão: runner `node:test` nativo, sem dependência nova.**
+
+**Por quê:** o Node 24 já traz runner, `describe`/`test`, asserts (`node:assert/strict`) e
+mock de timers. Vitest e Jest dariam uma DX melhor (watch, mensagens de erro mais
+amigáveis), mas ao custo de mais uma ferramenta e mais uma configuração para manter e
+entender — e o projeto tem como regra não adicionar biblioteca sem problema real. Como os
+testes usam `require('node:test')` em vez de globais, a configuração do ESLint não precisou
+de nenhuma mudança.
+
+---
+
+**Decisão: os testes são de integração, via HTTP, contra um Postgres de verdade.**
+
+Cada teste faz uma requisição real (`fetch` nativo) contra o `src/app.js` subido numa porta
+efêmera (`app.listen(0)`), atravessando rota → middleware → controller → service → Prisma →
+Postgres.
+
+**Por quê:** quase toda a regra financeira do FinControl **mora dentro de uma consulta** — o
+`groupBy`/`_sum` que calcula o saldo (RN02), o `NUMERIC(14,2)` que impede dinheiro em ponto
+flutuante, os CHECK constraints (`amount > 0`, XOR categoryId/transferId) e o
+`prisma.$transaction` que dá atomicidade à transferência (RN08). Com o Prisma mockado, o
+saldo passaria a ser conferido contra um mock escrito por nós, e nada disso teria cobertura:
+o teste ficaria verde exatamente nos casos que ele existe para pegar. Testar pelo HTTP
+também é o único nível em que o isolamento entre usuários (RN12) é provado de verdade, com
+o `authenticate` no caminho.
+
+**Custo aceito:** a suíte exige um Postgres local rodando e é mais lenta que testes com
+mock. Sem `supertest` — o `fetch` nativo já faz a requisição.
+
+---
+
+**Decisão: banco `fincontrol_test` separado, com `TRUNCATE` + re-seed antes de CADA teste.**
+
+**Por que não rollback por teste** (abrir uma transação e desfazê-la no fim, que seria mais
+rápido): não funciona neste projeto, por três motivos.
+
+1. Os testes são HTTP: o handler da requisição usa o singleton `prisma` de `src/lib/prisma.js`,
+   e não veria o client `tx` aberto pelo teste. O `INSERT` aconteceria fora da transação e o
+   rollback não desfaria nada. Fazer funcionar exigiria injetar o `tx` em todos os services
+   (AsyncLocalStorage ou extension do Prisma client) — abstração nova no código de produção
+   existindo só para servir ao teste.
+2. `transfer.service.js` abre a própria `prisma.$transaction([...])` (RN08). O Prisma não
+   aninha transações: a interna abriria uma transação nova em vez de um savepoint dentro da
+   externa, e o teste mais importante da sprint seria o primeiro a perder o sentido.
+3. Transação interativa do Prisma tem timeout padrão de 5s — uma suíte inteira vivendo dentro
+   de uma é frágil por construção.
+
+`TRUNCATE ... RESTART IDENTITY CASCADE` em 6 tabelas pequenas custa poucos milissegundos,
+irrelevante perto do round-trip HTTP. Fazê-lo no `beforeEach` (e não uma vez por arquivo) dá
+isolamento real: cada teste monta o próprio cenário, a ordem não importa e uma falha não
+contamina as seguintes.
+
+**Guarda de segurança:** `tests/helpers/db.js` recusa carregar se o nome do banco em
+`DATABASE_URL` não terminar em `_test`. Sem isso, um `DATABASE_URL` errado apagaria o banco
+de desenvolvimento sem aviso.
+
+**`--test-concurrency=1` é obrigatório:** `TRUNCATE` toma lock `ACCESS EXCLUSIVE`, e dois
+arquivos de teste em paralelo contra o mesmo banco se atropelariam.
+
+---
+
+**Decisão: a autenticação dos testes assina o token direto, sem passar por `POST /auth/login`.**
+
+Em `NODE_ENV=test` o `RATE_LIMIT_MULTIPLIER` é 1 — decisão registrada na Sprint 12,
+justamente para os testes exercitarem os limites reais. O `loginLimiter` aceita 5 tentativas
+por 15 minutos, então logar em cada teste faria a suíte falhar com 429 de forma intermitente
+à medida que crescesse.
+
+O helper **reutiliza `signAccessToken`, agora exportado de `auth.service.js`**, em vez de
+reimplementar `jwt.sign`. Com duas fontes de verdade para a assinatura do token, uma mudança
+no payload ou na expiração deixaria a suíte verde justamente quando ela deveria falhar — o
+mesmo raciocínio que levou `money`/`date`/`description` para `common.schema.js`. Esta é a
+**única** alteração em `src/` nesta sprint.
+
+---
+
+**Decisão: datas relativas a hoje na integração; relógio congelado só no teste unitário de
+`utils/date.js`.**
+
+O mock de `Date` do `node:test` é global: no mesmo processo ele atingiria também o driver do
+Postgres, o `expiresIn` do JWT e o bcrypt, com falhas difíceis de diagnosticar. Por isso
+`tests/date.test.js` é o único arquivo que congela o tempo, e ele não importa nem o Prisma
+nem o app — testa só a função pura de "que dia é hoje no fuso do sistema", incluindo o caso
+que justifica o `APP_TIMEZONE`: às 22h de 31/12 em São Paulo o servidor em UTC já está em
+01/01, e o corte da RN09 tem que continuar dizendo 31/12.
+
+Os testes de integração usam ontem/hoje/amanhã derivados de `utils/date.js#getToday` — a
+mesma função que o backend usa, para não existir uma segunda noção de "hoje" no projeto.
+**Risco aceito:** uma execução exatamente na virada da meia-noite poderia oscilar. A
+alternativa (congelar `Date` com o Prisma no processo) troca um risco raro por um pior.
+
+---
+
+**Escopo:** exatamente os 7 testes críticos listados em `07-plano-de-sprints.md`. Nada de
+testes de frontend e nada de CI (continua pendente, Sprint 16).
+
+**Onde é aplicado:** `backend/tests/helpers/db.js`, `backend/tests/helpers/server.js`,
+`backend/tests/helpers/factories.js`, `backend/tests/helpers/money.js`,
+`backend/tests/balance.test.js`, `backend/tests/transfer.test.js`,
+`backend/tests/scheduled.test.js`, `backend/tests/isolation.test.js`,
+`backend/tests/date.test.js`, `backend/.env.test` (ignorado pelo git) e
+`backend/.env.test.example` (todos novos); `backend/package.json` (scripts `test` e
+`test:db`), `backend/src/services/auth.service.js` (exporta `signAccessToken`), `.gitignore`
+e `README.md`.
+**Sem migration** e **sem alteração no frontend**.
+
+
 ## Decisões pendentes
 
 Estas ainda não foram tomadas — devem ser avaliadas conforme o objetivo do projeto e o que o desenvolvedor quer aprender, não por preferência pessoal ou "melhor prática" genérica. Serão discutidas na sprint técnica correspondente.
@@ -1042,7 +1156,6 @@ Estas ainda não foram tomadas — devem ser avaliadas conforme o objetivo do pr
 - Provedor de deploy / hospedagem.
 - CI/CD.
 - Estratégia de monitoramento/observabilidade.
-- Estratégia de testes (unitário, integração — ferramentas específicas).
 - Política de exclusão/anonimização de dados (LGPD, se relevante).
 
 ## Regra geral para novas decisões
