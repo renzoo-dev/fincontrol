@@ -76,6 +76,22 @@ async function getTransactionOwned(id, userId) {
   return transaction;
 }
 
+// RN08: uma perna de transferência não pode ser editada nem excluída por esta
+// rota. As duas pernas só fazem sentido como par — mexer numa só deixa um IN
+// sem OUT correspondente, exatamente o que o critério da Sprint 07 proíbe, e o
+// saldo das duas contas passa a discordar da realidade sem nenhum sinal na tela.
+//
+// A leitura (GET /transactions/:id) continua liberada: ler uma perna não quebra
+// invariante nenhum, e o histórico já as lista normalmente.
+function assertNotTransferLeg(transaction) {
+  if (transaction.transferId) {
+    throw new ApiError(
+      400,
+      'Esta movimentação faz parte de uma transferência. Use /transfers/:transferId para editá-la ou excluí-la.',
+    );
+  }
+}
+
 // RN03/RN06: "tipo" é derivado, não uma coluna. `direction` sozinho não separa
 // uma receita de uma transferência recebida (as duas são 'IN') — quem separa é
 // o XOR categoryId/transferId, e é por isso que TRANSFER olha o transferId.
@@ -167,7 +183,8 @@ async function createTransaction(userId, data) {
 }
 
 async function updateTransaction(id, userId, data) {
-  await getTransactionOwned(id, userId);
+  const existing = await getTransactionOwned(id, userId);
+  assertNotTransferLeg(existing);
 
   const updateData = { ...data };
 
@@ -199,7 +216,9 @@ async function updateTransaction(id, userId, data) {
 // computado on-the-fly em account.service.js#getBalancesByAccountId, que já
 // filtra deletedAt: null.
 async function deleteTransaction(id, userId) {
-  await getTransactionOwned(id, userId);
+  const existing = await getTransactionOwned(id, userId);
+  assertNotTransferLeg(existing);
+
   await prisma.transaction.update({ where: { id }, data: { deletedAt: new Date() } });
 }
 
