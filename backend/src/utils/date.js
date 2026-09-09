@@ -5,7 +5,9 @@
 //
 // Transaction.date é DATE puro no Postgres: o Prisma lê/grava como um Date de
 // JS em meia-noite UTC. Por isso "hoje" também é representado assim.
-const APP_TIMEZONE = process.env.APP_TIMEZONE || 'America/Sao_Paulo';
+const env = require('../config/env');
+
+const APP_TIMEZONE = env.APP_TIMEZONE;
 
 // 'en-CA' formata como "2026-09-05" (mesmo layout do ISO), evitando montar a
 // string a partir das partes na mão.
