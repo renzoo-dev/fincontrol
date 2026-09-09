@@ -335,13 +335,13 @@ Garantir confiança nas regras financeiras.
 
 ### Testes críticos
 
-- [ ] Receita aumenta saldo; despesa reduz saldo.
-- [ ] Transferência move valor e não gera receita/despesa (RN03).
-- [ ] Exclusão desfaz impacto no saldo (RN11).
-- [ ] Transação futura não altera saldo antes da data (RN09).
-- [ ] Transação futura passa a afetar saldo na data correta.
-- [ ] Saldo negativo é permitido e calculado corretamente (RN07 do produto).
-- [ ] Usuário A não acessa dados do usuário B (RN12).
+- [x] Receita aumenta saldo; despesa reduz saldo.
+- [x] Transferência move valor e não gera receita/despesa (RN03).
+- [x] Exclusão desfaz impacto no saldo (RN11).
+- [x] Transação futura não altera saldo antes da data (RN09).
+- [x] Transação futura passa a afetar saldo na data correta.
+- [x] Saldo negativo é permitido e calculado corretamente (RN07 do produto).
+- [x] Usuário A não acessa dados do usuário B (RN12).
 
 ---
 

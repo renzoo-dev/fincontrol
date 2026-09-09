@@ -43,6 +43,33 @@ Ainda não há schema do banco (Sprint 02) nem rotas da API (Sprint 03) — por
 enquanto o backend só sobe o servidor Express e o frontend só renderiza uma
 tela placeholder.
 
+## Testes
+
+A suíte automatizada cobre as regras financeiras do backend (saldo, transferência,
+exclusão, transações programadas e isolamento entre usuários). Runner: `node:test`
+nativo — sem dependências extras.
+
+Os testes rodam contra um **banco separado** (`fincontrol_test`), porque a suíte
+limpa todas as tabelas antes de cada teste. O helper recusa rodar se o nome do
+banco não terminar em `_test`.
+
+```bash
+cd backend
+
+# 1. criar o banco de teste (uma vez; precisa de um role com permissão de CREATEDB)
+sudo -u postgres createdb -O fincontrol fincontrol_test
+
+# 2. configurar o ambiente de teste (uma vez)
+cp .env.test.example .env.test   # ajuste DATABASE_URL e JWT_ACCESS_SECRET
+
+# 3. aplicar as migrations no banco de teste (repetir a cada migration nova)
+npm run test:db
+
+# 4. rodar a suíte
+npm test
+```
+
+
 ## Convenções
 
 ### Commits
