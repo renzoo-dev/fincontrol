@@ -3,8 +3,10 @@
 // testar os fluxos de verificação de e-mail e recuperação de senha em
 // desenvolvimento. Substituir por um provedor real é bloqueador para a
 // Sprint 16 (Deploy).
+const env = require('../config/env');
+
 async function sendEmail({ to, subject, body }) {
-  if (process.env.NODE_ENV === 'production') {
+  if (env.isProduction) {
     throw new Error(
       'mailer.sendEmail: nenhum provedor de e-mail real configurado (ver docs/05-decisoes-tecnicas.md)',
     );
