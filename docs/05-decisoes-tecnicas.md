@@ -1147,6 +1147,236 @@ e `README.md`.
 **Sem migration** e **sem alteração no frontend**.
 
 
+### Sprint 14 — UX e refinamento visual
+
+**Escopo real da sprint.** As tarefas literais em `07-plano-de-sprints.md` eram quatro
+(tipografia/espaçamento/componentes, estados vazios e feedbacks, microinterações, mobile e
+acessibilidade). Foram acrescentadas três coisas, com decisão explícita do desenvolvedor e
+registro aqui para os documentos continuarem sendo fonte de verdade: **criar conta pela
+interface**, **tema escuro** e a dependência **`sonner`**. Editar e inativar conta ficaram
+**fora**, registradas como V1.1 no plano de sprints.
+
+---
+
+**Decisão: paleta = um acento de marca (verde) + duas cores semânticas. O resto continua neutro.**
+
+Fecha o que a Sprint 09 deixou explicitamente em aberto ("a paleta e a tipografia expressivas são
+decisão da Sprint 14"). Os tokens novos ficam em `frontend/src/index.css`; `--positive` também é
+declarado no bloco `@theme inline` como `--color-positive`, senão o Tailwind v4 não gera a classe
+`text-positive`.
+
+**A regra de uso importa mais do que os valores** — é ela que impede a interface de virar um app
+colorido:
+
+| Token | Onde pode aparecer |
+|---|---|
+| `--primary` | ação primária, item ativo da navegação, anel de foco |
+| `--positive` | **só** valores de receita, em lista e tabela |
+| `--destructive` | valores de despesa, erro, ação destrutiva |
+
+**Saldos ficam neutros.** Saldo positivo é o estado normal; colorir tudo de verde tiraria o
+destaque de quem precisa dele. Saldo negativo continua vermelho, porque RN02 exige que esse estado
+fique claro.
+
+**Pernas de transferência ficam neutras, com o sinal apenas.** RN03 diz que transferência não é
+receita nem despesa — pintá-la de verde ou vermelho contradiria a regra na própria tela. Quem
+decide isso é `toneForTransaction()`, em `frontend/src/components/Amount.jsx`, a partir de
+`transferId` (RN06) e não de `direction`: a perna que entra numa transferência tem
+`direction: 'IN'` igual a um salário.
+
+**Contraste foi conferido numericamente, não no olho** (WCAG 2.x, 4.5:1 para texto normal),
+convertendo cada `oklch` para sRGB linear e calculando a razão:
+
+| Par | Claro | Escuro |
+|---|---|---|
+| `--positive` sobre o fundo | 5.20:1 | 9.08:1 |
+| `--positive` sobre `--muted` / `--card` | 4.77:1 | 8.22:1 |
+| `--primary` sobre o fundo | 6.18:1 | 8.44:1 |
+| `--primary-foreground` sobre `--primary` (botão) | 5.92:1 | 8.44:1 |
+
+Os verdes escolhidos estão dentro do gamut sRGB. Os valores de `--destructive` herdados do shadcn
+**não estão** (o navegador os aproxima) — não foram alterados, só registrados.
+
+**Escala tipográfica de quatro níveis**, documentada no cabeçalho do `index.css`: título de página,
+título de seção, corpo, apoio. Os títulos de seção do dashboard eram `text-sm font-medium`, quase
+indistinguíveis do corpo; passaram a `text-base font-semibold tracking-tight`. **Escala de
+espaçamento:** `mb-8` depois do `PageHeader`, `gap-6` entre blocos, `gap-4` em grid de cards,
+`gap-3` dentro de lista.
+
+---
+
+**Decisão: tema escuro com três estados (claro / escuro / sistema), em `frontend/src/lib/theme.js`.**
+
+O bloco `.dark` existia completo desde a Sprint 09, mas nada aplicava a classe — era código morto.
+A escolha é persistida em `localStorage` e, no modo `system`, um listener de
+`matchMedia('(prefers-color-scheme: dark)')` acompanha a troca sem recarregar.
+
+**A parte não óbvia é o script inline no `<head>` do `index.html`.** O React só roda depois do
+primeiro paint: sem ele, quem escolheu o tema escuro veria a tela acender branca e escurecer a cada
+carregamento. Um módulo não serve, porque `type="module"` é adiado até depois do parse do
+documento. A chave e a regra ficam duplicadas ali — duplicação consciente, porque a alternativa
+(esperar o React) é exatamente o defeito que o bloco existe para evitar.
+
+**O alternador é um botão que cicla, não um menu.** Três estados cabem num clique; um `DropdownMenu`
+exigiria instalar um componente novo. Ele mora no `UserFooter` do `AppShell`, que já é servido tanto
+pela barra lateral quanto pelo menu móvel — assim desktop e celular não podem divergir.
+
+**`useTheme()` devolve `theme` (a escolha) e `resolvedTheme` (o que está na tela).** A distinção
+existe por causa do `sonner`: ele tem a própria noção de `'system'` e consultaria o sistema por
+conta própria, discordando da nossa quando a pessoa escolheu um tema explicitamente. Passar o tema
+já resolvido mantém uma fonte de verdade só — a mesma disciplina aplicada a `status` e `direction`
+no backend.
+
+---
+
+**Decisão: `sonner` para confirmação de sucesso — dependência nova, justificada.**
+
+Até aqui, salvar uma movimentação apenas fechava o modal: não havia nenhuma confirmação de que a
+ação deu certo. `04-arquitetura.md` exige que toda biblioteca resolva um problema real; este existe.
+**Alternativa avaliada:** um componente próprio com região `aria-live` (~60 linhas, zero
+dependência) — descartada pelo desenvolvedor em favor do padrão do ecossistema shadcn (fila,
+empilhamento, acessibilidade já resolvidas).
+
+`components/ui/sonner.jsx` foi **escrito à mão**, não pelo `shadcn add`: o CLI já travou num prompt
+pedindo para sobrescrever `button.tsx` — arquivo que não existe neste projeto, que é JavaScript (o
+mesmo problema documentado na Sprint 11 para o `alert-dialog`).
+
+**Só sucesso vira toast.** Erro continua no campo do formulário ou no `ErrorState`: um toast some
+sozinho, e uma falha precisa ficar na tela junto do que falhou até ser resolvida. O `toast.success`
+é disparado dentro do `onSubmit` de cada formulário, onde se sabe o que de fato aconteceu, e não no
+componente que fecha o modal.
+
+**Custo:** o bundle foi de 602 kB para **656 kB** (210 kB gzip). *Code splitting* continua sendo
+assunto da Sprint 15.
+
+---
+
+**Decisão: `GET /banks`, rota de leitura sem service.**
+
+O formulário de nova conta precisa oferecer exatamente os `bankName` que `account.schema.js` aceita.
+Essa lista é `backend/src/constants/banks.js` e nunca havia sido exposta;
+`frontend/src/lib/bankIcons.js` é indexado por *slug* (`bankImg`), não por nome, então não serve.
+Duplicar a lista no cliente criaria uma segunda fonte de verdade — um banco novo no backend nunca
+apareceria na tela.
+
+**Sem service — e isso é uma exceção pontual, não um padrão novo.** A rota devolve uma constante de
+código: não há consulta ao banco, não há regra de negócio, não há nada para um service fazer além de
+repassar o array. Uma camada vazia aqui seria simetria, não necessidade (`04-arquitetura.md`).
+
+**O critério para repetir a exceção é estreito:** só vale para rota **estática** (o dado é uma
+constante do próprio código) e **somente leitura**. Qualquer rota futura que toque o Prisma ou tenha
+regra de negócio continua obrigada ao caminho `routes → controller → service` — inclusive esta, se um
+dia a lista de bancos virar dado no banco. Não usar service **não** é o padrão do projeto; é o que se
+faz quando não existe service a escrever.
+
+**Rate limiting confirmado (Sprint 12, "todo o resto autenticado").** `bank.routes.js` monta
+`router.use(authenticate, apiLimiter)` — exatamente como accounts, transactions, categories,
+transfers e dashboard. Não existe limitador global em `app.js`, então a montagem por router é o único
+mecanismo, e `/banks` segue a mesma. A ordem importa e está correta: o `apiLimiter` vem **depois** do
+`authenticate`, que é o que faz a chave ser `api:${req.user.id}` em vez do IP.
+
+**Verificado com as requisições, não só lendo o código:** `GET /banks` responde com
+`RateLimit-Policy: 300;w=900` e `RateLimit: limit=300, remaining=299, reset=900`; depois de 5
+chamadas do usuário A o restante dele é 295 enquanto o usuário B começa em 299 (contadores
+independentes por usuário); e um `GET /categories` do usuário A leva o restante dele a 294 — ou
+seja, `/banks` divide o mesmo balde `api` das demais leituras daquele usuário, que é o desenho
+pretendido pela Sprint 12.
+
+**A rota é autenticada** como todas as outras: a lista não é segredo, mas manter uma rota aberta a
+mais amplia a superfície exposta sem ganho nenhum.
+
+---
+
+**Decisão: criar conta pela interface — só criação.**
+
+Sem ela, quem acabava de se cadastrar não tinha caminho nenhum para sair do zero: o botão "Nova
+conta" existia desde a Sprint 09 e não fazia nada. `01-visao-e-escopo.md` lista "cadastro de
+múltiplas contas bancárias, com saldo inicial" nos Objetivos do MVP, e o roteiro da Sprint 18 passa
+por "contas" antes de receitas e despesas.
+
+`frontend/src/components/account/AccountModal.jsx` segue o molde do `TransactionModal`: `Dialog`,
+`react-hook-form` + `zodResolver`, `Controller` no `Select` (o `Select` do Radix não funciona com
+`register`), `applyApiErrorToForm` no catch, botão desabilitado durante o envio.
+
+**A consulta de bancos mora dentro do modal, não na tela de Contas.** O Radix desmonta o conteúdo do
+`Dialog` enquanto ele está fechado, então `GET /banks` só sai quando alguém realmente abre o
+formulário — em vez de a cada carregamento da tela. Mesmo padrão do `TransferEditLoader`.
+
+**`normalizeMoney` saiu de `transactionSchemas.js` para `frontend/src/lib/money.js`.** É a mesma
+regra (incluindo a armadilha do `"100.50"` documentada na Sprint 09) surgindo pela 2ª vez, agora no
+saldo inicial — mesmo critério que levou `money`/`date`/`description` para `common.schema.js` no
+backend na Sprint 07. O schema do saldo inicial **não** tem `.refine(> 0)`: zero é válido numa conta
+que começa zerada (RN01), diferente do `amount` de uma movimentação (RN07).
+
+**Decisão: `createAccountSchema` passou a ser `.strict()`, como `updateAccountSchema` já era.**
+
+Encontrado ao verificar esta sprint: só o schema de atualização era estrito. Um `bankImg` enviado
+pelo cliente **não** dava 400 — o Zod o descartava em silêncio. O valor gravado continuava correto
+(o service sempre deriva de `bankName`; verificado: `bankName: "Itaú"` com `bankImg: "nubank"`
+gravava `itau`), então nunca houve brecha de integridade. O problema era outro: quem enviasse o
+campo recebia 201 e sairia acreditando que ele tinha sido aceito.
+
+**Por que isso não é ampliação de escopo:** a Sprint 05 já havia decidido que "`bankImg` deixa de
+ser recebido do cliente". Recusar o campo é o que completa essa decisão; aceitá-lo calado era a
+decisão pela metade. É também o mesmo princípio de "falhar em voz alta" já aplicado à normalização
+de valor monetário (Sprint 09) e ao `sanitizeTransaction` sem `include` (Sprint 10).
+
+**Verificado:** `POST /accounts` com `bankImg` no corpo devolve **400**
+(`unrecognized_keys`, `path: []` — vira erro de formulário, não de campo, o que é correto porque
+nenhum campo da tela corresponde a ele). A suíte da Sprint 13 continua em **27/27**: nenhum teste
+dependia do comportamento anterior, porque a criação de conta nos testes vai direto pelo Prisma
+(`tests/helpers/factories.js`) e a API só é exercitada em leitura (`GET /accounts`).
+
+**Ficou para V1.1: editar e inativar conta pela interface.** Registro para quem for implementar:
+`DELETE /accounts/:id` é soft delete, e `listAccounts`, `listTransactions` e `dashboard.service`
+filtram `account: { deletedAt: null }` — inativar uma conta **também tira as movimentações dela do
+histórico e do saldo total**. A tela que fizer isso precisa de um texto de confirmação honesto sobre
+esse efeito, não de um "a conta some da lista".
+
+---
+
+#### Componentes, mobile e acessibilidade
+
+**`TransactionRow` passou a servir as duas telas.** No celular a tabela de Movimentações tem sete
+colunas e rolava na horizontal: ler uma linha exigia arrastar para os lados. Abaixo de `sm` a tabela
+some e entra a mesma lista em cartões, reaproveitando o componente que o dashboard já usava, com as
+props novas `showStatus` e `actions`. Um componente só para os dois formatos — se cada tela montasse
+a própria linha, a mesma movimentação poderia aparecer com rótulos diferentes conforme a largura da
+janela. A ordenação por coluna continua só na tabela; no celular quem filtra são os campos acima.
+
+**`StatusBadge` virou componente próprio** (`frontend/src/components/StatusBadge.jsx`), porque agora
+é usado pela tabela e pelo cartão. A diferença entre programada e realizada é de **peso** (contorno
+vs. preenchido), não de matiz: o selo diz respeito ao tempo, não a dinheiro, e usar verde/vermelho
+ali competiria com o valor da linha, que é quem carrega a cor semântica.
+
+**Link "pular para o conteúdo"** no `AppShell`, invisível até receber foco. Sem ele, quem navega por
+teclado atravessava a navegação inteira de novo a cada troca de página. O `<main>` recebeu
+`tabIndex={-1}`: sem isso o foco não pousa nele ao seguir o atalho, e o leitor de tela continuaria
+lendo a partir da navegação.
+
+**Alvo de toque de 44px** nos botões de editar/excluir do cartão (contra os 32px do `icon-sm`, que
+só são confortáveis com ponteiro). O `cn` resolve o conflito entre as duas classes de tamanho, então
+quem chama passa apenas `size-11`.
+
+**Estado vazio de contas no dashboard ganhou saída.** Antes dizia "cadastre uma conta" sem dizer
+onde; agora leva para `/contas`.
+
+**Onde é aplicado:** `frontend/src/index.css`, `frontend/index.html`,
+`frontend/src/lib/theme.js` (novo), `frontend/src/lib/money.js` (novo),
+`frontend/src/lib/accountSchemas.js` (novo), `frontend/src/lib/transactionSchemas.js`,
+`frontend/src/components/ui/sonner.jsx` (novo), `frontend/src/components/StatusBadge.jsx` (novo),
+`frontend/src/components/account/AccountModal.jsx` (novo), `frontend/src/components/Amount.jsx`,
+`frontend/src/components/layout/AppShell.jsx`, `frontend/src/components/layout/PageHeader.jsx`,
+`frontend/src/components/transaction/TransactionRow.jsx`,
+`frontend/src/components/transaction/TransactionModal.jsx`, `frontend/src/pages/Dashboard.jsx`,
+`frontend/src/pages/Accounts.jsx`, `frontend/src/pages/Transactions.jsx`,
+`frontend/package.json`; `backend/src/routes/bank.routes.js` (novo),
+`backend/src/controllers/bank.controller.js` (novo), `backend/src/routes/index.js`,
+`backend/src/schemas/account.schema.js`.
+**Sem migration** e **sem mudança em regra de negócio ou cálculo de saldo** — a suíte da Sprint 13
+(27 testes) continua passando sem alteração.
+
+
 ## Decisões pendentes
 
 Estas ainda não foram tomadas — devem ser avaliadas conforme o objetivo do projeto e o que o desenvolvedor quer aprender, não por preferência pessoal ou "melhor prática" genérica. Serão discutidas na sprint técnica correspondente.
