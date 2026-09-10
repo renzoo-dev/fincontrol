@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { CalendarClock, Plus, Receipt, Wallet } from 'lucide-react';
+import { Link } from 'react-router';
 import Amount from '@/components/Amount';
 import BankIcon from '@/components/BankIcon';
 import PageHeader from '@/components/layout/PageHeader';
@@ -45,7 +46,7 @@ function TransactionList({ title, query, icon, emptyTitle, emptyDescription }) {
 
   return (
     <section className="flex flex-col gap-3">
-      <h2 className="text-sm font-medium">{title}</h2>
+      <h2 className="text-base font-semibold tracking-tight">{title}</h2>
 
       {loading && !data && <LoadingState variant="rows" count={3} label={title} />}
 
@@ -77,7 +78,7 @@ function AccountBalances({ query }) {
 
   return (
     <section className="flex flex-col gap-3">
-      <h2 className="text-sm font-medium">Saldo por conta</h2>
+      <h2 className="text-base font-semibold tracking-tight">Saldo por conta</h2>
 
       {loading && !data && <LoadingState variant="accounts" count={2} label="Saldo por conta" />}
 
@@ -85,11 +86,18 @@ function AccountBalances({ query }) {
         <ErrorState error={error} title="Não foi possível carregar suas contas" onRetry={refetch} />
       )}
 
+      {/* Estado vazio é convite a agir: sem a saída abaixo, a única instrução
+          era "cadastre uma conta", sem dizer onde. */}
       {data && data.length === 0 && (
         <EmptyState
           icon={Wallet}
           title="Nenhuma conta cadastrada"
           description="Cadastre uma conta para começar a registrar movimentações."
+          action={
+            <Button asChild variant="outline">
+              <Link to="/contas">Cadastrar conta</Link>
+            </Button>
+          }
         />
       )}
 
@@ -169,13 +177,13 @@ function Dashboard() {
       {/* O período não é escolhido pelo usuário (mês corrente, decisão da Sprint
           10), então dizer qual é ele evita que os números pareçam arbitrários. */}
       {monthLabel && (
-        <p className="mb-8 text-xs text-muted-foreground">
+        <p className="mb-6 text-xs text-muted-foreground">
           Período: {monthLabel} — considera apenas movimentações já realizadas. Transferências entre
           suas contas não entram como receita nem despesa.
         </p>
       )}
 
-      <div className="flex flex-col gap-8">
+      <div className="flex flex-col gap-6">
         <AccountBalances query={accounts} />
 
         <TransactionList

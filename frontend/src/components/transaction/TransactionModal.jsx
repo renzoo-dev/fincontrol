@@ -1,6 +1,7 @@
 import { useId } from 'react';
 import { useForm, Controller } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
+import { toast } from 'sonner';
 import ErrorState from '@/components/state/ErrorState';
 import LoadingState from '@/components/state/LoadingState';
 import { Button } from '@/components/ui/button';
@@ -261,6 +262,10 @@ function EntryForm({ type, accounts, categories, transaction, onSuccess, onCance
         await request('/transactions', { method: 'POST', body: values });
       }
 
+      // O aviso sai daqui, e não do componente que fecha o modal, porque é aqui
+      // que se sabe o que de fato aconteceu. Só o sucesso vira toast: erro
+      // continua no campo do formulário, onde fica visível até ser resolvido.
+      toast.success(isEditing ? 'Movimentação atualizada.' : 'Movimentação criada.');
       onSuccess();
     } catch (error) {
       applyApiErrorToForm(error, setError, ENTRY_FIELDS);
@@ -346,6 +351,7 @@ function TransferForm({ accounts, transfer, onSuccess, onCancel }) {
         await request('/transfers', { method: 'POST', body: values });
       }
 
+      toast.success(isEditing ? 'Transferência atualizada.' : 'Transferência criada.');
       onSuccess();
     } catch (error) {
       applyApiErrorToForm(error, setError, TRANSFER_FIELDS);
