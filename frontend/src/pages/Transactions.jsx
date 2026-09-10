@@ -1,5 +1,6 @@
 import { useEffect, useId, useState } from 'react';
 import { useSearchParams } from 'react-router';
+import { toast } from 'sonner';
 import {
   ArrowDown,
   ArrowUp,
@@ -10,12 +11,14 @@ import {
   SearchX,
   Trash2,
 } from 'lucide-react';
-import Amount from '@/components/Amount';
+import Amount, { toneForTransaction } from '@/components/Amount';
+import StatusBadge from '@/components/StatusBadge';
 import PageHeader from '@/components/layout/PageHeader';
 import EmptyState from '@/components/state/EmptyState';
 import ErrorState from '@/components/state/ErrorState';
 import LoadingState from '@/components/state/LoadingState';
 import TransactionModal from '@/components/transaction/TransactionModal';
+import TransactionRow from '@/components/transaction/TransactionRow';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -47,6 +50,7 @@ import {
 import useApiQuery from '@/hooks/useApiQuery';
 import { request } from '@/lib/api';
 import { formatDate } from '@/lib/format';
+import { cn } from '@/lib/utils';
 
 // O estado dos filtros mora na URL, não em useState.
 //
@@ -68,24 +72,6 @@ const TYPE_OPTIONS = [
   { value: 'EXPENSE', label: 'Despesas' },
   { value: 'TRANSFER', label: 'Transferências' },
 ];
-
-// RN09: "programada" vs "realizada" é derivado da data pelo backend e chega
-// pronto no campo `status` — o frontend só exibe, nunca recalcula.
-function StatusBadge({ status }) {
-  const scheduled = status === 'SCHEDULED';
-
-  return (
-    <span
-      className={
-        scheduled
-          ? 'rounded-full border px-2 py-0.5 text-xs text-muted-foreground'
-          : 'rounded-full bg-muted px-2 py-0.5 text-xs'
-      }
-    >
-      {scheduled ? 'Programada' : 'Realizada'}
-    </span>
-  );
-}
 
 /** Filtro de lista. `value` vazio significa "todos". */
 function FilterSelect({ label, value, onChange, allLabel, options }) {
@@ -149,11 +135,78 @@ function SortableHead({ column, label, sort, order, onSort, className }) {
   );
 }
 
+/**
+ * Botões de editar e excluir de uma movimentação.
+ *
+ * `buttonClassName` existe porque o alvo de toque no celular precisa ser maior
+ * que o de uma tabela no desktop: 44px é o alvo recomendado para o dedo, e os
+ * 32px do `icon-sm` só são confortáveis com ponteiro. O `cn` resolve o conflito
+ * entre as duas classes de tamanho, então quem chama passa só `size-11`.
+ */
+function RowActions({ transaction, onEdit, onDelete, className, buttonClassName }) {
+  return (
+    <div className={cn('flex', className)}>
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon-sm"
+        className={buttonClassName}
+        onClick={() => onEdit(transaction)}
+      >
+        <Pencil aria-hidden="true" />
+        <span className="sr-only">Editar movimentação</span>
+      </Button>
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon-sm"
+        className={buttonClassName}
+        onClick={() => onDelete(transaction)}
+      >
+        <Trash2 aria-hidden="true" />
+        <span className="sr-only">Excluir movimentação</span>
+      </Button>
+    </div>
+  );
+}
+
+/**
+ * A mesma lista no celular, como cartões.
+ *
+ * Sete colunas não cabem numa tela de 375px: a tabela rolava na horizontal, e
+ * ler uma movimentação exigia arrastar para os lados. O cartão mostra tudo de
+ * uma vez, reaproveitando o TransactionRow que o dashboard já usa — a ordenação
+ * fica só na tabela, porque no celular ela é feita pelos filtros acima.
+ */
+function TransactionCards({ transactions, onEdit, onDelete }) {
+  return (
+    <ul className="flex flex-col sm:hidden">
+      {transactions.map((transaction) => (
+        <TransactionRow
+          key={transaction.id}
+          transaction={transaction}
+          showStatus
+          actions={
+            <RowActions
+              transaction={transaction}
+              onEdit={onEdit}
+              onDelete={onDelete}
+              className="-mr-2"
+              buttonClassName="size-11"
+            />
+          }
+        />
+      ))}
+    </ul>
+  );
+}
+
 function TransactionsTable({ transactions, sort, order, onSort, onEdit, onDelete }) {
   return (
     // A tabela rola dentro do próprio contêiner: sem isso, uma linha larga faz
-    // a página inteira rolar na horizontal no celular.
-    <div className="overflow-x-auto">
+    // a página inteira rolar na horizontal. Abaixo de `sm` ela nem aparece —
+    // quem entra no lugar é o TransactionCards.
+    <div className="hidden overflow-x-auto sm:block">
       <Table>
         <TableHeader>
           <TableRow>
@@ -195,27 +248,16 @@ function TransactionsTable({ transactions, sort, order, onSort, onEdit, onDelete
                   value={
                     transaction.direction === 'OUT' ? `-${transaction.amount}` : transaction.amount
                   }
+                  tone={toneForTransaction(transaction)}
                 />
               </TableCell>
-              <TableCell className="text-right whitespace-nowrap">
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-sm"
-                  onClick={() => onEdit(transaction)}
-                >
-                  <Pencil aria-hidden="true" />
-                  <span className="sr-only">Editar movimentação</span>
-                </Button>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-sm"
-                  onClick={() => onDelete(transaction)}
-                >
-                  <Trash2 aria-hidden="true" />
-                  <span className="sr-only">Excluir movimentação</span>
-                </Button>
+              <TableCell className="whitespace-nowrap">
+                <RowActions
+                  transaction={transaction}
+                  onEdit={onEdit}
+                  onDelete={onDelete}
+                  className="justify-end"
+                />
               </TableCell>
             </TableRow>
           ))}
@@ -230,7 +272,7 @@ function Pagination({ meta, onGoToPage }) {
 
   return (
     <div className="mt-4 flex items-center justify-between gap-4">
-      <p className="text-xs text-muted-foreground">
+      <p className="text-xs tabular-nums text-muted-foreground">
         Página {meta.page} de {meta.totalPages} · {meta.total}{' '}
         {meta.total === 1 ? 'movimentação' : 'movimentações'}
       </p>
@@ -391,6 +433,7 @@ function Transactions() {
         : `/transactions/${deleting.id}`;
 
       await request(path, { method: 'DELETE' });
+      toast.success(deleting.transferId ? 'Transferência excluída.' : 'Movimentação excluída.');
       setDeleting(null);
       handleSaved();
     } catch (requestError) {
@@ -509,6 +552,7 @@ function Transactions() {
             onEdit={openEdit}
             onDelete={openDelete}
           />
+          <TransactionCards transactions={data} onEdit={openEdit} onDelete={openDelete} />
           <Pagination
             meta={meta}
             onGoToPage={(page) => updateParams({ page: String(page) }, { resetPage: false })}

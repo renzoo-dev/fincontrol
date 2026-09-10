@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
-import { LayoutDashboard, LogOut, Menu, Receipt, Wallet } from 'lucide-react';
+import { LayoutDashboard, LogOut, Menu, Monitor, Moon, Receipt, Sun, Wallet } from 'lucide-react';
 import { NavLink, Outlet, useLocation } from 'react-router';
 import { useAuth } from '@/auth/AuthContext';
 import { Button } from '@/components/ui/button';
 import { Separator } from '@/components/ui/separator';
+import { Toaster } from '@/components/ui/sonner';
 import {
   Sheet,
   SheetContent,
@@ -12,6 +13,7 @@ import {
   SheetTitle,
   SheetTrigger,
 } from '@/components/ui/sheet';
+import { useTheme } from '@/lib/theme';
 import { cn } from '@/lib/utils';
 
 // Itens nomeados pelo que contêm, não por rótulos guarda-chuva: "Visão geral" diz
@@ -49,6 +51,42 @@ function NavItems({ onNavigate }) {
   );
 }
 
+// Alternador de tema: um botão que cicla, em vez de um menu.
+//
+// São três estados e o ciclo cabe num clique só — um DropdownMenu exigiria
+// instalar um componente novo para escolher entre três opções que já cabem
+// aqui. O rótulo acessível diz para onde o próximo clique leva, senão quem usa
+// leitor de tela não teria como saber o que o botão faz.
+const THEME_CYCLE = [
+  { value: 'light', label: 'claro', icon: Sun },
+  { value: 'dark', label: 'escuro', icon: Moon },
+  { value: 'system', label: 'do sistema', icon: Monitor },
+];
+
+function ThemeToggle() {
+  const { theme, setTheme } = useTheme();
+  const index = Math.max(
+    0,
+    THEME_CYCLE.findIndex((option) => option.value === theme),
+  );
+  const currentOption = THEME_CYCLE[index];
+  const nextOption = THEME_CYCLE[(index + 1) % THEME_CYCLE.length];
+  const Icon = currentOption.icon;
+
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      size="icon"
+      onClick={() => setTheme(nextOption.value)}
+      aria-label={`Tema ${currentOption.label}. Alternar para o tema ${nextOption.label}.`}
+      title={`Tema ${currentOption.label}`}
+    >
+      <Icon />
+    </Button>
+  );
+}
+
 function UserFooter({ user, onLogout }) {
   return (
     <div className="flex items-center justify-between gap-2">
@@ -56,9 +94,12 @@ function UserFooter({ user, onLogout }) {
         <p className="truncate text-sm font-medium">{user?.name}</p>
         <p className="truncate text-xs text-muted-foreground">{user?.email}</p>
       </div>
-      <Button type="button" variant="ghost" size="icon" onClick={onLogout} aria-label="Sair">
-        <LogOut />
-      </Button>
+      <div className="flex shrink-0 items-center">
+        <ThemeToggle />
+        <Button type="button" variant="ghost" size="icon" onClick={onLogout} aria-label="Sair">
+          <LogOut />
+        </Button>
+      </div>
     </div>
   );
 }
@@ -76,6 +117,16 @@ function AppShell() {
 
   return (
     <div className="min-h-dvh md:flex">
+      {/* Atalho para o conteúdo: invisível até receber foco.
+          Sem ele, quem navega por teclado atravessa a navegação inteira de novo
+          a cada troca de página antes de chegar ao que veio ver. */}
+      <a
+        href="#conteudo"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:rounded-md focus:bg-background focus:px-3 focus:py-2 focus:text-sm focus:ring-3 focus:ring-ring/50 focus:outline-none"
+      >
+        Pular para o conteúdo
+      </a>
+
       {/* Barra lateral fixa a partir de md. Abaixo disso ela não existe: o mesmo
           conteúdo é servido pelo Sheet, para não haver duas listas de navegação
           divergindo com o tempo. */}
@@ -112,12 +163,20 @@ function AppShell() {
           <p className="text-base font-semibold tracking-tight">FinControl</p>
         </header>
 
-        <main className="min-w-0 flex-1 px-4 py-6 md:px-8 md:py-8">
+        <main
+          id="conteudo"
+          tabIndex={-1}
+          className="min-w-0 flex-1 px-4 py-6 outline-none md:px-8 md:py-8"
+        >
           <div className="mx-auto w-full max-w-5xl">
             <Outlet />
           </div>
         </main>
       </div>
+
+      {/* Montado uma vez aqui, e não em cada tela: um Toaster por página
+          significaria avisos duplicados durante a transição de rota. */}
+      <Toaster />
     </div>
   );
 }
