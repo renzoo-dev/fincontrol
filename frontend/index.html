@@ -4,6 +4,35 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>FinControl</title>
+    <script>
+      /*
+       * Aplica o tema ANTES do primeiro paint.
+       *
+       * O React só roda depois que o navegador já pintou a página: sem este
+       * bloco, quem escolheu o tema escuro veria a tela acender branca e
+       * escurecer em seguida a cada carregamento. Por isso ele é inline e
+       * síncrono, no <head> — não dá para importar de um módulo, porque um
+       * módulo é adiado até depois do parse do documento.
+       *
+       * A chave e a regra estão duplicadas em src/lib/theme.js, que é o dono
+       * do tema a partir daí. A duplicação é consciente: a alternativa
+       * (esperar o React) é justamente o defeito visual que este bloco
+       * existe para evitar.
+       */
+      (function () {
+        try {
+          var stored = localStorage.getItem('fincontrol-theme');
+          var system = !stored || stored === 'system';
+          var dark =
+            stored === 'dark' ||
+            (system && window.matchMedia('(prefers-color-scheme: dark)').matches);
+
+          if (dark) document.documentElement.classList.add('dark');
+        } catch (error) {
+          /* localStorage indisponível: fica no tema claro, que é o padrão. */
+        }
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>
