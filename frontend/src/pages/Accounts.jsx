@@ -1,4 +1,6 @@
+import { useState } from 'react';
 import { Plus, Wallet } from 'lucide-react';
+import AccountModal from '@/components/account/AccountModal';
 import Amount from '@/components/Amount';
 import BankIcon from '@/components/BankIcon';
 import PageHeader from '@/components/layout/PageHeader';
@@ -9,9 +11,9 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import useApiQuery from '@/hooks/useApiQuery';
 
-// Criar/editar/inativar conta pela tela ainda não existe: o CRUD de contas na
-// interface não está nas tarefas da Sprint 10. O botão abaixo é o lugar já
-// reservado para isso.
+// Criar conta pela interface entrou na Sprint 14: sem ela, quem acabou de se
+// cadastrar não tinha caminho nenhum para sair do zero. Editar e inativar conta
+// continuam fora — registrados como V1.1 em docs/07-plano-de-sprints.md.
 
 function AccountCard({ account }) {
   return (
@@ -28,10 +30,11 @@ function AccountCard({ account }) {
 }
 
 function Accounts() {
+  const [modalOpen, setModalOpen] = useState(false);
   const { data: accounts, loading, error, refetch } = useApiQuery('/accounts');
 
   const newAccountButton = (
-    <Button type="button">
+    <Button type="button" onClick={() => setModalOpen(true)}>
       <Plus aria-hidden="true" />
       Nova conta
     </Button>
@@ -69,6 +72,10 @@ function Accounts() {
           ))}
         </div>
       )}
+
+      {/* Invalidação manual e explícita — consequência aceita de não usar
+          TanStack Query (decisão da Sprint 09): quem exibe o dado o recarrega. */}
+      <AccountModal open={modalOpen} onOpenChange={setModalOpen} onSaved={refetch} />
     </>
   );
 }
