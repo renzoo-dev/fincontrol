@@ -25,6 +25,8 @@
     --color-input: var(--input);
     --color-border: var(--border);
     --color-destructive: var(--destructive);
+    --color-positive-foreground: var(--positive-foreground);
+    --color-positive: var(--positive);
     --color-accent-foreground: var(--accent-foreground);
     --color-accent: var(--accent);
     --color-muted-foreground: var(--muted-foreground);
@@ -48,6 +50,48 @@
     --radius-4xl: calc(var(--radius) * 2.6);
 }
 
+/* Paleta — Sprint 14.
+ *
+ * A Sprint 09 deixou todos os tokens sem croma de propósito, registrando que a
+ * paleta seria decisão desta sprint. A direção escolhida é um único matiz de
+ * marca (verde) sobre uma base que continua neutra.
+ *
+ * REGRA DE USO — é o que impede a interface de virar um app colorido:
+ *
+ *   --primary      só ação primária, item ativo da navegação e anel de foco.
+ *   --positive     só VALORES DE RECEITA em listas e tabela.
+ *   --destructive  valores de despesa, erro e ação destrutiva.
+ *
+ *   Saldos ficam NEUTROS. Saldo positivo é o estado normal; pintar tudo de verde
+ *   tiraria o destaque de quem precisa dele. Saldo negativo continua vermelho,
+ *   porque RN02 exige que esse estado fique claro.
+ *
+ *   Pernas de transferência ficam NEUTRAS, com o sinal apenas — RN03: uma
+ *   transferência não é receita nem despesa, e pintá-la de verde/vermelho
+ *   contradiria a regra na própria tela.
+ *
+ * Contraste conferido numericamente (WCAG 2.x, texto normal exige 4.5:1):
+ *
+ *   claro   --positive sobre fundo branco  5.20:1   sobre --muted  4.77:1
+ *           --primary  sobre fundo branco  6.18:1
+ *           --primary-foreground sobre --primary (botão)  5.92:1
+ *   escuro  --positive sobre --background  9.08:1   sobre --card   8.22:1
+ *           --primary  sobre --background  8.44:1
+ *           --primary-foreground sobre --primary (botão)  8.44:1
+ *
+ * Os valores de verde estão dentro do gamut sRGB (os de --destructive, herdados
+ * do shadcn, não estão — o navegador os aproxima; não foram alterados).
+ *
+ * ESCALA TIPOGRÁFICA — quatro níveis, sem inventar tamanho fora deles:
+ *
+ *   título de página   text-2xl font-semibold tracking-tight
+ *   título de seção    text-base font-semibold tracking-tight
+ *   corpo              text-sm
+ *   apoio              text-xs text-muted-foreground
+ *
+ * ESCALA DE ESPAÇAMENTO: mb-8 depois do PageHeader, gap-6 entre blocos de uma
+ * tela, gap-4 num grid de cards, gap-3 dentro de uma lista.
+ */
 :root {
     --background: oklch(1 0 0);
     --foreground: oklch(0.145 0 0);
@@ -55,7 +99,7 @@
     --card-foreground: oklch(0.145 0 0);
     --popover: oklch(1 0 0);
     --popover-foreground: oklch(0.145 0 0);
-    --primary: oklch(0.205 0 0);
+    --primary: oklch(0.48 0.11 158);
     --primary-foreground: oklch(0.985 0 0);
     --secondary: oklch(0.97 0 0);
     --secondary-foreground: oklch(0.205 0 0);
@@ -64,9 +108,11 @@
     --accent: oklch(0.97 0 0);
     --accent-foreground: oklch(0.205 0 0);
     --destructive: oklch(0.577 0.245 27.325);
+    --positive: oklch(0.52 0.12 152);
+    --positive-foreground: oklch(0.985 0 0);
     --border: oklch(0.922 0 0);
     --input: oklch(0.922 0 0);
-    --ring: oklch(0.708 0 0);
+    --ring: oklch(0.55 0.1 158);
     --chart-1: oklch(0.87 0 0);
     --chart-2: oklch(0.556 0 0);
     --chart-3: oklch(0.439 0 0);
@@ -75,12 +121,12 @@
     --radius: 0.625rem;
     --sidebar: oklch(0.985 0 0);
     --sidebar-foreground: oklch(0.145 0 0);
-    --sidebar-primary: oklch(0.205 0 0);
+    --sidebar-primary: oklch(0.48 0.11 158);
     --sidebar-primary-foreground: oklch(0.985 0 0);
     --sidebar-accent: oklch(0.97 0 0);
     --sidebar-accent-foreground: oklch(0.205 0 0);
     --sidebar-border: oklch(0.922 0 0);
-    --sidebar-ring: oklch(0.708 0 0);
+    --sidebar-ring: oklch(0.55 0.1 158);
 }
 
 .dark {
@@ -90,8 +136,8 @@
     --card-foreground: oklch(0.985 0 0);
     --popover: oklch(0.205 0 0);
     --popover-foreground: oklch(0.985 0 0);
-    --primary: oklch(0.922 0 0);
-    --primary-foreground: oklch(0.205 0 0);
+    --primary: oklch(0.72 0.13 158);
+    --primary-foreground: oklch(0.145 0 0);
     --secondary: oklch(0.269 0 0);
     --secondary-foreground: oklch(0.985 0 0);
     --muted: oklch(0.269 0 0);
@@ -99,9 +145,11 @@
     --accent: oklch(0.269 0 0);
     --accent-foreground: oklch(0.985 0 0);
     --destructive: oklch(0.704 0.191 22.216);
+    --positive: oklch(0.74 0.14 152);
+    --positive-foreground: oklch(0.145 0 0);
     --border: oklch(1 0 0 / 10%);
     --input: oklch(1 0 0 / 15%);
-    --ring: oklch(0.556 0 0);
+    --ring: oklch(0.6 0.1 158);
     --chart-1: oklch(0.87 0 0);
     --chart-2: oklch(0.556 0 0);
     --chart-3: oklch(0.439 0 0);
@@ -109,12 +157,12 @@
     --chart-5: oklch(0.269 0 0);
     --sidebar: oklch(0.205 0 0);
     --sidebar-foreground: oklch(0.985 0 0);
-    --sidebar-primary: oklch(0.488 0.243 264.376);
-    --sidebar-primary-foreground: oklch(0.985 0 0);
+    --sidebar-primary: oklch(0.72 0.13 158);
+    --sidebar-primary-foreground: oklch(0.145 0 0);
     --sidebar-accent: oklch(0.269 0 0);
     --sidebar-accent-foreground: oklch(0.985 0 0);
     --sidebar-border: oklch(1 0 0 / 10%);
-    --sidebar-ring: oklch(0.556 0 0);
+    --sidebar-ring: oklch(0.6 0.1 158);
 }
 
 @layer base {
