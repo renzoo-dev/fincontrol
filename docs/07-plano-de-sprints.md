@@ -353,10 +353,34 @@ Aplicar a direção visual definida: **minimalista + premium + funcional**.
 
 ### Tarefas
 
-- [ ] Refinar tipografia, espaçamentos, componentes, modal, cards.
-- [ ] Refinar estados vazios e feedbacks.
-- [ ] Microinterações pontuais, só onde melhoram compreensão.
-- [ ] Revisar mobile e acessibilidade.
+- [x] Refinar tipografia, espaçamentos, componentes, modal, cards.
+- [x] Refinar estados vazios e feedbacks.
+- [x] Microinterações pontuais, só onde melhoram compreensão.
+- [x] Revisar mobile e acessibilidade.
+
+### Ampliações acordadas durante a sprint
+
+Não estavam nas tarefas acima; entraram por decisão explícita do desenvolvedor e estão
+justificadas em `05-decisoes-tecnicas.md`.
+
+- [x] **Criar conta pela interface.** O botão "Nova conta" existia desde a Sprint 09 sem
+      fazer nada, e nenhuma sprint previa o CRUD de contas no frontend (a Sprint 05 foi só
+      backend). Sem isso, quem acabava de se cadastrar não tinha caminho para sair do zero —
+      e o roteiro da Sprint 18 abaixo já assume que isso funciona pela tela.
+- [x] **Tema escuro** (claro / escuro / sistema, com persistência). O bloco `.dark` existia
+      desde a Sprint 09, mas nada aplicava a classe.
+- [x] **Dependência nova: `sonner`**, para confirmação de sucesso das ações de escrita.
+- [x] **`.strict()` em `createAccountSchema`.** Completa a decisão da Sprint 05 (`bankImg`
+      deixa de ser recebido do cliente): antes o campo era descartado em silêncio e a
+      requisição respondia 201; agora responde 400.
+
+### Fica para a V1.1 (não é MVP)
+
+- [ ] **Editar e inativar conta pela interface.** Não está nos Objetivos do MVP
+      (`01-visao-e-escopo.md`) nem no roteiro da Sprint 18. Atenção ao implementar: inativar
+      uma conta é soft delete e as consultas filtram `account: { deletedAt: null }` — as
+      movimentações daquela conta somem do histórico e do saldo total, e a confirmação
+      precisa dizer isso. Ver `05-decisoes-tecnicas.md`, Sprint 14.
 
 ### Regra
 
