@@ -1,7 +1,48 @@
 @import 'tailwindcss';
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
-@import "@fontsource-variable/inter";
+
+/* Inter: só os subconjuntos latin e latin-ext (Sprint 15).
+ *
+ * O `@import "@fontsource-variable/inter"` trazia os sete subconjuntos do
+ * pacote — cirílico, cirílico estendido, grego, grego estendido e vietnamita
+ * junto —, e o `dist/` saía com 218 kB de fontes. Um app em português usa dois.
+ *
+ * HONESTIDADE SOBRE O GANHO: o navegador só baixa o arquivo cujo
+ * `unicode-range` casa com o texto da página, então os cinco subconjuntos
+ * extras nunca eram baixados por ninguém. O ganho aqui é de artefato de build
+ * (218 kB -> ~133 kB) e de arquivos publicados, NÃO de tempo de carregamento.
+ * Nenhum usuário fica com a tela mais rápida por causa disto.
+ *
+ * As duas declarações abaixo são cópia literal de
+ * `node_modules/@fontsource-variable/inter/wght.css` — o pacote não expõe um
+ * CSS por subconjunto, então não há como importar só uma parte. Os arquivos
+ * .woff2 continuam vindo do pacote (nada foi copiado para o repositório); só as
+ * regras `@font-face` moram aqui. Se o pacote for atualizado, conferir se os
+ * `unicode-range` mudaram.
+ */
+@font-face {
+  font-family: 'Inter Variable';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url('@fontsource-variable/inter/files/inter-latin-wght-normal.woff2')
+    format('woff2-variations');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304,
+    U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: 'Inter Variable';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url('@fontsource-variable/inter/files/inter-latin-ext-wght-normal.woff2')
+    format('woff2-variations');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308,
+    U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113,
+    U+2C60-2C7F, U+A720-A7FF;
+}
 
 @custom-variant dark (&:is(.dark *));
 

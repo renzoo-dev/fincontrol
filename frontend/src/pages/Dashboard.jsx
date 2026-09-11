@@ -73,18 +73,31 @@ function TransactionList({ title, query, icon, emptyTitle, emptyDescription }) {
   );
 }
 
+/**
+ * Saldo por conta. Desde a Sprint 15 os dados vêm de dentro do `/dashboard/summary`,
+ * não de um `/accounts` próprio.
+ *
+ * **A seção não renderiza erro.** Antes eram duas consultas independentes, e cada
+ * bloco falhava por conta própria. Agora as duas metades da tela dependem da
+ * mesma requisição: exibir o erro aqui também mostraria a mesma falha duas vezes,
+ * em duas caixas, com dois botões "tentar de novo" que fazem a mesma coisa. Quem
+ * comunica a falha do summary é o `ErrorState` do topo, uma vez só.
+ */
 function AccountBalances({ query }) {
-  const { data, loading, error, refetch } = query;
+  const { data: summary, loading, error } = query;
+  const data = summary?.accounts;
+
+  // Sem dado e com erro, o topo já está explicando o que houve — esta seção some
+  // em vez de repetir a mensagem ou fingir que ainda está carregando.
+  if (error && !data) {
+    return null;
+  }
 
   return (
     <section className="flex flex-col gap-3">
       <h2 className="text-base font-semibold tracking-tight">Saldo por conta</h2>
 
       {loading && !data && <LoadingState variant="accounts" count={2} label="Saldo por conta" />}
-
-      {error && !data && (
-        <ErrorState error={error} title="Não foi possível carregar suas contas" onRetry={refetch} />
-      )}
 
       {/* Estado vazio é convite a agir: sem a saída abaixo, a única instrução
           era "cadastre uma conta", sem dizer onde. */}
@@ -123,18 +136,25 @@ function AccountBalances({ query }) {
 function Dashboard() {
   const [modalOpen, setModalOpen] = useState(false);
 
+  // Três requisições, não cinco (Sprint 15).
+  //
+  // `/accounts` saiu: `/dashboard/summary` já devolve as contas com o saldo de
+  // cada uma — ele precisava calculá-las de qualquer forma para somar o
+  // `totalBalance`, e antes as descartava. Pedi-las de novo era repetir duas
+  // consultas SQL que o servidor acabara de fazer.
+  //
+  // `/categories` saiu: só alimentava o modal, que o Radix mantém desmontado
+  // enquanto fechado. Agora o próprio modal as busca ao abrir (a prop
+  // `categories` é omitida abaixo). Quem nunca abre o modal nunca paga por elas.
   const summary = useApiQuery('/dashboard/summary');
-  const accounts = useApiQuery('/accounts');
-  const categories = useApiQuery('/categories');
   const completed = useApiQuery(`/transactions?status=COMPLETED&limit=${PREVIEW_SIZE}`);
   const scheduled = useApiQuery(`/transactions?status=SCHEDULED&limit=${PREVIEW_SIZE}`);
 
   // Invalidação manual e explícita — consequência aceita de não usar TanStack
-  // Query (decisão da Sprint 09). As categorias ficam de fora de propósito:
-  // criar uma movimentação não muda a lista de categorias.
+  // Query (decisão da Sprint 09). Recarregar o summary agora traz os saldos por
+  // conta junto, então não há uma segunda chamada a invalidar.
   function handleSaved() {
     summary.refetch();
-    accounts.refetch();
     completed.refetch();
     scheduled.refetch();
   }
@@ -160,7 +180,7 @@ function Dashboard() {
         <ErrorState
           className="mb-8"
           error={summary.error}
-          title="Não foi possível carregar seus totais"
+          title="Não foi possível carregar seus saldos"
           onRetry={summary.refetch}
         />
       )}
@@ -184,7 +204,7 @@ function Dashboard() {
       )}
 
       <div className="flex flex-col gap-6">
-        <AccountBalances query={accounts} />
+        <AccountBalances query={summary} />
 
         <TransactionList
           title="Últimas movimentações"
@@ -203,11 +223,13 @@ function Dashboard() {
         />
       </div>
 
+      {/* `categories` é omitida de propósito: o dashboard não usa a lista em
+          mais nenhum lugar, então o modal a busca sozinho ao abrir. Ver a prop
+          opcional em TransactionModal. */}
       <TransactionModal
         open={modalOpen}
         onOpenChange={setModalOpen}
-        accounts={accounts.data ?? []}
-        categories={categories.data ?? []}
+        accounts={totals?.accounts ?? []}
         onSaved={handleSaved}
       />
     </>

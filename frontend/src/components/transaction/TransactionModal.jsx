@@ -442,6 +442,35 @@ function TransferEditLoader({ transferId, accounts, onSuccess, onCancel }) {
   );
 }
 
+/**
+ * Carrega as categorias quando o chamador não as tem.
+ *
+ * Mesmo padrão do `BankLoader` do AccountModal: como o Dialog do Radix desmonta
+ * o conteúdo enquanto está fechado, `GET /categories` só sai quando alguém
+ * realmente abre o modal — não a cada carregamento da tela.
+ *
+ * Por que aqui é condicional e no `BankLoader` não: nenhuma tela acima do
+ * AccountModal já tem a lista de bancos carregada para outro fim, então lá
+ * "buscar ao abrir" é sempre a resposta certa. Categorias têm dois donos
+ * possíveis — a tela de Movimentações já as exibe no filtro — e buscá-las de
+ * novo por dentro do modal seria criar uma duplicação, não remover uma.
+ */
+function CategoriesLoader({ children }) {
+  const { data, loading, error, refetch } = useApiQuery('/categories');
+
+  if (loading && !data) {
+    return <LoadingState variant="rows" count={2} label="Carregando categorias" />;
+  }
+
+  if (error && !data) {
+    return (
+      <ErrorState error={error} title="Não foi possível carregar as categorias" onRetry={refetch} />
+    );
+  }
+
+  return children(data ?? []);
+}
+
 const TABS = [
   { value: 'income', label: 'Receita' },
   { value: 'expense', label: 'Despesa' },
@@ -450,7 +479,13 @@ const TABS = [
 
 /**
  * @param {Array} accounts             de GET /accounts — ids reais, nunca de exemplo
- * @param {Array} categories           de GET /categories
+ * @param {Array} [categories]         de GET /categories. **Opcional** (Sprint 15):
+ *                                     quem já tem a lista carregada para outro fim
+ *                                     passa a sua (a tela de Movimentações a usa no
+ *                                     filtro); quem não tem — o Dashboard — omite a
+ *                                     prop e o modal busca sozinho, só ao abrir.
+ *                                     Omitir é diferente de passar `[]`: a lista
+ *                                     vazia é uma resposta, a ausência é um pedido.
  * @param {object} [transaction]       quando presente, o modal edita essa linha
  * @param {() => void} onSaved         chamado após POST/PATCH bem-sucedido, para a
  *                                     tela revalidar o que mudou. A invalidação é
@@ -461,7 +496,7 @@ function TransactionModal({
   open,
   onOpenChange,
   accounts = [],
-  categories = [],
+  categories,
   transaction = null,
   onSaved,
 }) {
@@ -477,6 +512,22 @@ function TransactionModal({
 
   function handleCancel() {
     onOpenChange(false);
+  }
+
+  // Editar uma transferência não exibe categoria nenhuma (RN06: perna de
+  // transferência não tem categoria), então nem o chamador precisa passá-las
+  // nem faz sentido buscá-las — seria uma requisição para alimentar um campo
+  // que não vai à tela.
+  const needsCategories = !isTransfer;
+
+  // A prop ausente é o pedido de busca; `[]` é uma resposta legítima (um
+  // sistema sem categorias ativas) e não dispara requisição nenhuma.
+  function renderBody(body) {
+    if (categories || !needsCategories) {
+      return body(categories ?? []);
+    }
+
+    return <CategoriesLoader>{body}</CategoriesLoader>;
   }
 
   return (
@@ -498,64 +549,70 @@ function TransactionModal({
         {/* Na edição não há abas: uma receita não vira transferência (mudariam as
             regras do próprio registro — RN06). Trocar entre receita e despesa
             continua possível, pela categoria. */}
-        {isEditing ? (
-          // `key` garante formulário novo ao editar outra linha sem fechar o modal.
-          isTransfer ? (
-            <TransferEditLoader
-              key={transaction.id}
-              transferId={transaction.transferId}
-              accounts={accounts}
-              onSuccess={handleSuccess}
-              onCancel={handleCancel}
-            />
+        {renderBody((resolvedCategories) =>
+          isEditing ? (
+            // `key` garante formulário novo ao editar outra linha sem fechar o modal.
+            isTransfer ? (
+              <TransferEditLoader
+                key={transaction.id}
+                transferId={transaction.transferId}
+                accounts={accounts}
+                onSuccess={handleSuccess}
+                onCancel={handleCancel}
+              />
+            ) : (
+              <EntryForm
+                key={transaction.id}
+                accounts={accounts}
+                categories={resolvedCategories}
+                transaction={transaction}
+                onSuccess={handleSuccess}
+                onCancel={handleCancel}
+              />
+            )
           ) : (
-            <EntryForm
-              key={transaction.id}
-              accounts={accounts}
-              categories={categories}
-              transaction={transaction}
-              onSuccess={handleSuccess}
-              onCancel={handleCancel}
-            />
-          )
-        ) : (
-          <Tabs defaultValue="income">
-            <TabsList className="w-full">
-              {TABS.map((tab) => (
-                <TabsTrigger key={tab.value} value={tab.value} className="flex-1">
-                  {tab.label}
-                </TabsTrigger>
-              ))}
-            </TabsList>
+            <Tabs defaultValue="income">
+              <TabsList className="w-full">
+                {TABS.map((tab) => (
+                  <TabsTrigger key={tab.value} value={tab.value} className="flex-1">
+                    {tab.label}
+                  </TabsTrigger>
+                ))}
+              </TabsList>
 
-            {/* Cada aba tem seu próprio useForm: os schemas são diferentes (receita
-                e despesa exigem categoria, transferência exige duas contas), e
-                formulários separados evitam um schema condicional que teria de
-                adivinhar qual metade validar. */}
-            <TabsContent value="income" className="mt-4">
-              <EntryForm
-                type="INCOME"
-                accounts={accounts}
-                categories={categories}
-                onSuccess={handleSuccess}
-                onCancel={handleCancel}
-              />
-            </TabsContent>
+              {/* Cada aba tem seu próprio useForm: os schemas são diferentes (receita
+                  e despesa exigem categoria, transferência exige duas contas), e
+                  formulários separados evitam um schema condicional que teria de
+                  adivinhar qual metade validar. */}
+              <TabsContent value="income" className="mt-4">
+                <EntryForm
+                  type="INCOME"
+                  accounts={accounts}
+                  categories={resolvedCategories}
+                  onSuccess={handleSuccess}
+                  onCancel={handleCancel}
+                />
+              </TabsContent>
 
-            <TabsContent value="expense" className="mt-4">
-              <EntryForm
-                type="EXPENSE"
-                accounts={accounts}
-                categories={categories}
-                onSuccess={handleSuccess}
-                onCancel={handleCancel}
-              />
-            </TabsContent>
+              <TabsContent value="expense" className="mt-4">
+                <EntryForm
+                  type="EXPENSE"
+                  accounts={accounts}
+                  categories={resolvedCategories}
+                  onSuccess={handleSuccess}
+                  onCancel={handleCancel}
+                />
+              </TabsContent>
 
-            <TabsContent value="transfer" className="mt-4">
-              <TransferForm accounts={accounts} onSuccess={handleSuccess} onCancel={handleCancel} />
-            </TabsContent>
-          </Tabs>
+              <TabsContent value="transfer" className="mt-4">
+                <TransferForm
+                  accounts={accounts}
+                  onSuccess={handleSuccess}
+                  onCancel={handleCancel}
+                />
+              </TabsContent>
+            </Tabs>
+          ),
         )}
       </DialogContent>
     </Dialog>
