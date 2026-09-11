@@ -6,18 +6,43 @@ const { getAccountOwned } = require('./account.service');
 // Relações que toda query que alimenta sanitizeTransaction precisa carregar.
 // Exportado (e usado também por transfer.service.js) para que exista um lugar
 // só a mudar quando a resposta ganhar ou perder um relacionamento — esquecer o
-// include num ponto de chamada faria a tela renderizar colunas vazias.
-const transactionInclude = { account: true, category: true };
+// select num ponto de chamada faria a tela renderizar colunas vazias.
+//
+// `select` aninhado, e não `include: { account: true }` (Sprint 15): o include
+// traz a linha INTEIRA de Account e Category, e sanitizeTransaction usa três
+// campos de cada. Pedir o que não se usa custa duas coisas — bytes trafegados
+// do Postgres e, em Account, os campos `userId`/`deletedAt`, que a disciplina
+// de sanitize* deste projeto existe justamente para nunca deixar escapar numa
+// resposta. Com `select`, esses campos não chegam nem a ser lidos.
+//
+// O que o `select` NÃO muda: o Prisma resolve relação em consulta SEPARADA
+// (verificado com PRISMA_LOG_QUERIES=1 — um SELECT em Account e outro em
+// Category, com `id IN (...)`, e não um JOIN). A contagem de consultas
+// continua a mesma; o que muda é o tamanho de cada uma.
+const transactionSelect = {
+  id: true,
+  accountId: true,
+  categoryId: true,
+  transferId: true,
+  amount: true,
+  direction: true,
+  description: true,
+  date: true,
+  createdAt: true,
+  updatedAt: true,
+  account: { select: { id: true, bankName: true, bankImg: true } },
+  category: { select: { id: true, name: true, type: true } },
+};
 
 // RN09: `status` é derivado na leitura, nunca gravado. `today` é parâmetro (com
 // padrão) para que uma listagem inteira seja avaliada contra a mesma referência
 // — e para que os pontos de chamada de transfer.service.js não precisem mudar.
 function sanitizeTransaction(transaction, today = getToday()) {
   // `account` é relação obrigatória: se veio undefined, a query esqueceu o
-  // include. Falhar aqui é melhor do que devolver a movimentação sem a conta e
+  // select. Falhar aqui é melhor do que devolver a movimentação sem a conta e
   // descobrir isso só como uma coluna em branco na tela.
   if (!transaction.account) {
-    throw new Error('sanitizeTransaction: query sem `include: transactionInclude`');
+    throw new Error('sanitizeTransaction: query sem `select: transactionSelect`');
   }
 
   return {
@@ -66,7 +91,7 @@ async function getActiveCategory(categoryId) {
 async function getTransactionOwned(id, userId) {
   const transaction = await prisma.transaction.findFirst({
     where: { id, deletedAt: null, account: { userId, deletedAt: null } },
-    include: transactionInclude,
+    select: transactionSelect,
   });
 
   if (!transaction) {
@@ -140,7 +165,7 @@ async function listTransactions(userId, filters = {}) {
   const [transactions, total] = await Promise.all([
     prisma.transaction.findMany({
       where,
-      include: transactionInclude,
+      select: transactionSelect,
       // O desempate não é enfeite: `date` é coluna DATE pura (Sprint 08), então
       // tudo do mesmo dia empata. Sem um critério final determinístico, a mesma
       // linha pode aparecer em duas páginas — ou em nenhuma.
@@ -163,8 +188,15 @@ async function getTransaction(id, userId) {
 }
 
 async function createTransaction(userId, data) {
-  const account = await getAccountOwned(data.accountId, userId);
-  const category = await getActiveCategory(data.categoryId);
+  // As duas buscas são independentes (posse da conta e existência da
+  // categoria), então vão juntas — sequenciais, era uma ida ao banco esperando
+  // a outra sem precisar. A ordem das mensagens de erro não muda de forma
+  // observável: com as duas inválidas, o Promise.all rejeita com a primeira a
+  // falhar, e cada uma continua devolvendo o próprio 400/404.
+  const [account, category] = await Promise.all([
+    getAccountOwned(data.accountId, userId),
+    getActiveCategory(data.categoryId),
+  ]);
   const direction = category.type === 'INCOME' ? 'IN' : 'OUT';
 
   const transaction = await prisma.transaction.create({
@@ -176,7 +208,7 @@ async function createTransaction(userId, data) {
       description: data.description ?? null,
       date: data.date,
     },
-    include: transactionInclude,
+    select: transactionSelect,
   });
 
   return sanitizeTransaction(transaction);
@@ -206,7 +238,7 @@ async function updateTransaction(id, userId, data) {
   const transaction = await prisma.transaction.update({
     where: { id },
     data: updateData,
-    include: transactionInclude,
+    select: transactionSelect,
   });
 
   return sanitizeTransaction(transaction);
@@ -229,5 +261,5 @@ module.exports = {
   updateTransaction,
   deleteTransaction,
   sanitizeTransaction,
-  transactionInclude,
+  transactionSelect,
 };

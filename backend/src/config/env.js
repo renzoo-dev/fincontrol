@@ -53,6 +53,16 @@ const envSchema = z.object({
   // Multiplicador aplicado a todos os limites de rate limiting. Sem valor
   // explícito, o default depende do ambiente (ver abaixo).
   RATE_LIMIT_MULTIPLIER: z.coerce.number().int().min(1).optional(),
+
+  // Imprime no console cada consulta SQL que o Prisma emite. Desligado por
+  // padrão e recusado em produção (ver abaixo): serve para CONTAR consultas
+  // durante a análise de performance, não para operar o sistema. Um log por
+  // query em produção seria ruído em volume, e o SQL impresso carrega os
+  // valores dos parâmetros — inclusive hash de senha num INSERT de usuário.
+  PRISMA_LOG_QUERIES: z
+    .enum(['0', '1'])
+    .default('0')
+    .transform((value) => value === '1'),
 });
 
 const result = envSchema.safeParse(process.env);
@@ -70,6 +80,14 @@ const isProduction = result.data.NODE_ENV === 'production';
 if (isProduction && result.data.JWT_ACCESS_SECRET === PLACEHOLDER_SECRET) {
   throw new Error(
     'JWT_ACCESS_SECRET está com o valor placeholder do .env.example — gere um segredo real antes de subir em produção.',
+  );
+}
+
+// Mesma disciplina do mailer stub (utils/mailer.js): o bloqueio é em runtime,
+// não um comentário pedindo bom senso. O SQL logado inclui os parâmetros.
+if (isProduction && result.data.PRISMA_LOG_QUERIES) {
+  throw new Error(
+    'PRISMA_LOG_QUERIES=1 não é permitido em produção — o SQL logado inclui os valores dos parâmetros.',
   );
 }
 
