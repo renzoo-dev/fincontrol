@@ -83,6 +83,9 @@ Regras que valem para todo log do sistema, não só os de auditoria:
 - **Nenhum log carrega senha, token, segredo ou corpo de requisição.**
 - **Stack trace só em 5xx.** Um 4xx é comportamento normal de API (senha errada, validação, recurso de outro usuário) e vira uma linha `[aviso]` — antes, um "e-mail inválido" imprimia dezenas de linhas e afogava no ruído o 500 que de fato importa.
 - **Nenhuma rota deve aceitar token ou segredo por query string.** `requestLogger` registra `originalUrl` completa; hoje nenhum token trafega por ali, e isso precisa continuar verdadeiro.
+- **Exceção conhecida e aceita: o stub de e-mail.** `backend/src/utils/mailer.js` imprime no stdout o endereço em texto puro **e o token de verificação/recuperação cru**. É o único ponto do backend que contradiz a primeira regra desta lista. É aceitável **apenas** porque o stub lança erro quando `NODE_ENV=production` — o bloqueio é em runtime, não uma promessa de bom senso. Substituí-lo por um provedor real é bloqueador da Sprint 16 (Deploy).
+- **Consultas SQL não são logadas por padrão.** `PRISMA_LOG_QUERIES=1` liga o log de query do Prisma para análise de performance; o SQL impresso carrega os valores dos parâmetros (inclusive o hash de senha num INSERT de usuário), então `src/config/env.js` **recusa o boot** se a variável vier ligada em produção.
+- **`/health` não gera linha de log.** É chamada em laço por monitoramento de uptime; uma linha por checagem afogaria o resto no ruído. A exclusão é explícita em `requestLogger.js` — o middleware é global, diferente dos limitadores de rate limiting, que são montados por router e nunca alcançaram `/health`.
 - **Erros do Prisma não são repassados ao cliente.** A mensagem contém SQL e nome de coluna; `errorHandler` mapeia os códigos conhecidos (P2002, P2003, P2023, P2025) para mensagens próprias.
 
 ## Headers de segurança
