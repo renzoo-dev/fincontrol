@@ -396,10 +396,26 @@ Preparar a aplicação para produção.
 
 ### Tarefas
 
-- [ ] Revisar consultas SQL e índices.
-- [ ] Revisar chamadas da API e bundle do frontend.
-- [ ] Revisar paginação e cache (se necessário).
-- [ ] Revisar logs.
+- [x] Revisar consultas SQL e índices.
+- [x] Revisar chamadas da API e bundle do frontend.
+- [x] Revisar paginação e cache (se necessário).
+- [x] Revisar logs.
+
+### Resultado (ver `05-decisoes-tecnicas.md`, seção Sprint 15)
+
+O resultado mais importante desta sprint é **o que não foi feito**, e foi medido para
+poder não ser feito:
+
+- **Nenhum índice novo.** Três candidatos foram criados, medidos com `EXPLAIN ANALYZE`
+  em 20 mil e 200 mil movimentações, e removidos: o planejador ignorou os três. As duas
+  consultas em `Seq Scan` leem 85–95% da tabela por natureza, e índice não acelera quem
+  precisa ler quase tudo.
+- **Nenhuma camada de cache.** A duplicação real (dashboard) foi removida por construção:
+  5 requisições → **3**, 14 consultas SQL → **11**.
+- **Teto de 10.000 em `page`**, pelo número medido: `OFFSET` cresce linearmente, de
+  0,65 ms na página 1 a 92 ms na página 9.501.
+- **Bundle**: 1 chunk de 656 kB → 12 chunks. Ganho concentrado nas telas de entrada
+  (`/login` −23% gzip); telas internas −4% a −9%, porque compartilham quase tudo.
 
 ---
 

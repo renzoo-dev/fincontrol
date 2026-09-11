@@ -137,7 +137,7 @@ se o `npm audit` mudar de avaliação.
 
 **Por quê:** a tarefa da sprint pede logging "básico" (método, path, status, tempo de resposta), e o projeto evita adicionar dependências sem necessidade real comprovada (`04-arquitetura.md`). `console.log`/`console.error` cobrem esse requisito sem custo extra.
 
-**Alternativas avaliadas:** `morgan` (cobriria só o log de requisição HTTP, com integração de uma linha) e `pino` (logs estruturados em JSON, mais robusto para produção, mas com configuração e dependência maiores do que o pedido "básico" justifica agora). Revisitar se a Sprint 12 (segurança/hardening) ou a Sprint 15 (performance/observabilidade) exigirem logs estruturados ou agregação em produção.
+**Alternativas avaliadas:** `morgan` (cobriria só o log de requisição HTTP, com integração de uma linha) e `pino` (logs estruturados em JSON, mais robusto para produção, mas com configuração e dependência maiores do que o pedido "básico" justifica agora). **Gatilho de revisão (definido na Sprint 15):** a padronização de formato acontece quando existir **destino real de agregação** — ou seja, na Sprint 16, junto da escolha de hospedagem e monitoramento. Antes disso, decidir entre texto e JSON seria escolher sem saber quem vai ler.
 
 **Formato padronizado de resposta da API: `{ success, data, error }`.**
 
@@ -1377,11 +1377,274 @@ onde; agora leva para `/contas`.
 (27 testes) continua passando sem alteração.
 
 
+### Sprint 15 — Performance e qualidade
+
+Esta sprint mediu antes de mexer. O resultado mais importante dela é **o que não foi
+feito**: nenhum índice novo, nenhuma camada de cache. As duas coisas foram testadas com
+números, não descartadas por preferência.
+
+---
+
+#### Instrumentação: `PRISMA_LOG_QUERIES` e `scripts/seed-perf.js`
+
+**Decisão: `log: ['query']` no Prisma Client sob variável de ambiente**
+(`PRISMA_LOG_QUERIES=1`, desligada por padrão), e `config/env.js` **recusa o boot** se ela
+vier ligada com `NODE_ENV=production` — mesma disciplina em runtime do stub de e-mail,
+porque o SQL logado inclui os valores dos parâmetros (inclusive o hash de senha num INSERT
+de usuário).
+
+**Por quê:** sem isso não havia como *contar* consultas, só inferir lendo os services. A
+sprint inteira depende de medir.
+
+**Decisão: `backend/scripts/seed-perf.js` é versionado** (não descartável), com a **mesma
+guarda de `tests/helpers/db.js`** — recusa rodar se o banco em `DATABASE_URL` não terminar
+em `_test`. Exposto como `npm run perf:seed` / `npm run perf:clean`.
+
+**Por quê versionado:** ele é a evidência por trás das medições abaixo. Um plano de
+execução anotado que ninguém consegue refazer é afirmação, não medição.
+
+**Distribuição deliberadamente desigual** entre as contas (70/15/8/5/2%). Com 5 contas de
+tamanho igual, qualquer busca por conta já descartaria 80% da tabela e todo índice por
+`accountId` pareceria excelente — o número mediria a distribuição artificial, não o índice.
+Semente fixa (xorshift32, não `Math.random()`) para duas execuções serem comparáveis.
+
+**Comando exato das medições abaixo:**
+
+```bash
+cd backend
+npm run perf:seed -- --count=200000     # ou 20000
+node --env-file=.env.test -e "..."      # EXPLAIN (ANALYZE, BUFFERS) das consultas
+npm run perf:clean
+```
+
+---
+
+#### Índices: **nenhum criado** — medido, não suposto
+
+Candidatos testados (criados, `ANALYZE`, medidos e removidos):
+`(accountId, date)`; `(accountId, date) INCLUDE (amount, direction) WHERE deletedAt IS NULL`;
+`(date) WHERE deletedAt IS NULL`.
+
+**Resultado: o planejador ignorou os três, com 20.000 e com 200.000 movimentações.** Todo
+plano permaneceu `Seq Scan` (`Parallel Seq Scan` em 200 mil), e as diferenças de tempo
+ficaram dentro do ruído de medição (±3 ms).
+
+| Consulta | 20 mil | 200 mil | Plano |
+|---|---|---|---|
+| Saldo por conta (`getBalancesByAccountId`) | 3,6 ms | 19,0 ms | Seq Scan |
+| Totais do período (`getPeriodTotals`) | 0,2 ms | — | **Bitmap Index Scan** em `Transaction_date_idx` |
+| Listagem paginada, página 1 | 0,065 ms | — | **Index Scan Backward** em `Transaction_date_idx` |
+| `count` da listagem | 3,2 ms | 16,6 ms | Seq Scan |
+
+**Por que índice não resolve, e isso é estrutural — não questão de volume:** as duas
+consultas em `Seq Scan` são **não-seletivas por natureza**. O saldo de um usuário precisa
+somar 85% da tabela (16.992 de 20.000 linhas); o `count` da listagem conta 95% dela
+(19.005). Nenhum índice acelera uma consulta que tem de ler quase tudo — percorrer o índice
+e depois buscar cada linha no heap é estritamente mais trabalho do que ler a tabela em
+sequência, e o planejador do Postgres sabe disso. Multiplicar o volume por 10 não mudou a
+proporção, e é a proporção que decide.
+
+As duas consultas que **são** seletivas (período do mês, primeira página do extrato) já usam
+`Transaction_date_idx`, que existe desde a Sprint 02. O índice certo já estava lá.
+
+**Fica registrado para não ser reproposto no escuro:** `Transaction.deletedAt` sem índice,
+`(accountId, date)` composto e `createdAt` (o desempate da Sprint 11, `:648`) foram os três
+candidatos e **os três foram medidos**. Revisitar só com dados reais de produção mostrando
+consulta lenta — e repetindo estas medições, não substituindo-as por intuição.
+
+---
+
+#### Paginação: teto em `page`, com o número que a medição deu
+
+`limit` já tinha teto (100); `page` não tinha nenhum. É `page` que custa caro: `OFFSET` faz
+o Postgres percorrer e descartar todas as linhas anteriores.
+
+Medido com 200.000 movimentações — crescimento **linear**, sem degrau:
+
+| Página | `OFFSET` | Tempo |
+|---|---|---|
+| 1 | 0 | 0,65 ms |
+| 101 | 2.000 | 2,5 ms |
+| 1.001 | 20.000 | 14,2 ms |
+| 5.001 | 100.000 | 69,4 ms |
+| 9.501 | 190.000 | 92,3 ms |
+
+**Teto adotado: 10.000.** Com `limit` máximo de 100, alcança 1.000.000 de movimentações —
+muito além de qualquer uso pessoal, então nenhum usuário legítimo esbarra. O que ele impede
+é `?page=999999999` custar uma varredura por requisição.
+
+**Não foi adotada paginação por cursor.** Resolveria o `OFFSET` de vez, mas a tela precisa
+de "página 7 de 12" (`meta.totalPages`, Sprint 11), que cursor não dá — e o problema medido
+só existe em páginas que ninguém alcança navegando.
+
+---
+
+#### Cache: **nenhuma camada** — a duplicação some por construção
+
+Fecha a decisão pendente "estratégia de cache" como **avaliada e adiada**.
+
+**Decisão: `GET /dashboard/summary` passa a devolver `accounts`.** `getSummary` já chamava
+`listAccounts` para somar o `totalBalance` e **descartava a lista**; o dashboard pedia
+`GET /accounts` logo depois só para obtê-la, repetindo duas consultas que o servidor
+acabara de fazer.
+
+**Decisão: `categories` virou prop opcional do `TransactionModal`.** Ausente, o modal busca
+sozinho — e só ao abrir, porque o Radix desmonta o conteúdo do `Dialog` fechado (mesmo
+motivo do `BankLoader`, Sprint 14). O Dashboard omite a prop; a tela de Movimentações
+**continua passando a sua**, porque lá a lista já alimenta o select de filtro, visível na
+tela. Buscá-la de novo por dentro do modal criaria uma duplicação nova em vez de remover
+uma — que é o oposto do objetivo da sprint.
+
+`categories={[]}` e `categories` ausente são coisas diferentes de propósito: a lista vazia é
+uma resposta, a ausência é um pedido de busca.
+
+**Medido** (`PRISMA_LOG_QUERIES=1`, requisições HTTP reais contra o app):
+
+| | Requisições HTTP | Consultas SQL |
+|---|---|---|
+| Antes | 5 | 14 |
+| Depois | **3** | **11** |
+
+**Verificado que não nasceu uma segunda forma de "conta" na API:** `summary.accounts` e a
+resposta de `GET /accounts` são byte a byte idênticos — saem da mesma `listAccounts` e do
+mesmo `sanitizeAccount`. `GET /accounts` **não mudou** e a tela de Contas não foi tocada.
+
+**Efeito colateral tratado:** com as duas metades do dashboard dependendo da mesma
+requisição, exibir erro nos dois lugares mostraria a mesma falha duas vezes, com dois botões
+"tentar de novo". `AccountBalances` deixou de renderizar erro; quem comunica a falha é o
+`ErrorState` do topo, uma vez só.
+
+**Gatilho para revisitar cache** (registrado para a decisão não ficar em aberto por
+esquecimento): **múltiplos usuários simultâneos reais** — o MVP é de uso pessoal — **ou**
+agregações genuinamente caras, mais pesadas que a `groupBy` atual. Antes disso, cache seria
+memória para guardar algo que custa 3 ms.
+
+---
+
+#### `select` no lugar de `include`
+
+`transactionInclude` virou `transactionSelect`, com `select` aninhado em `account` e
+`category`. O `include` trazia a linha inteira das duas relações; `sanitizeTransaction` usa
+três campos de cada. Além dos bytes, `Account.userId` e `Account.deletedAt` deixam de ser
+lidos — campos que a disciplina de `sanitize*` existe para nunca deixar escapar.
+
+**Descoberta que muda a expectativa:** `include`/`select` de relação **não vira JOIN** no
+Prisma. Verificado com `PRISMA_LOG_QUERIES=1`: cada relação sai numa consulta separada
+(`SELECT ... FROM "Account" WHERE id IN (...)`). Por isso `GET /transactions` custa **4**
+consultas, não 2 — findMany + Account + Category + count. A troca reduz o tamanho de cada
+consulta, **não a quantidade**.
+
+---
+
+#### `await`s independentes em paralelo
+
+`createTransaction` buscava posse da conta e existência da categoria em sequência, sendo
+independentes; `updateTransfer` fazia o mesmo com as duas contas novas. Viraram
+`Promise.all`. Sem mudança observável de comportamento: cada verificação continua devolvendo
+o próprio 400/404, e com as duas inválidas o `Promise.all` rejeita com a primeira a falhar.
+
+---
+
+#### Code splitting por rota — ganho real, e menor do que o número de manchete sugere
+
+`routes.jsx` usa a propriedade `lazy` do `react-router` (não `React.lazy` + `<Suspense>`):
+o router resolve o módulo **antes** de trocar a tela, então a página atual continua visível
+durante o download — não há pisca. `HydrateFallback` cobre o único caso sem tela anterior,
+o primeiro carregamento. O helper `page()` adapta `export default` para o `Component` que o
+router espera, num lugar só, sem renomear o export das cinco páginas.
+
+De **1 chunk de 656 kB** para **12 chunks**, entrada de 393 kB (125,7 kB gzip). O aviso de
+500 kB do Vite sumiu.
+
+**Mas o número honesto é por rota, não o da entrada** — as telas autenticadas compartilham
+quase tudo (Radix, zod, react-hook-form, lucide):
+
+| Rota | Antes (gzip) | Depois (gzip) | |
+|---|---|---|---|
+| `/login`, `/cadastro` | 210 kB | **161 kB** | −23% |
+| `/movimentacoes` | 210 kB | 192 kB | −9% |
+| `/contas` | 210 kB | 196 kB | −7% |
+| `/` (dashboard) | 210 kB | 202 kB | −4% |
+
+O ganho está concentrado em quem ainda não entrou — que é justamente a primeira impressão do
+produto. Para as telas internas o ganho é marginal, e reduzi-lo mais exigiria mexer nas
+dependências compartilhadas, não em rotas.
+
+---
+
+#### Fonte Inter: dois subconjuntos em vez de sete
+
+`@import "@fontsource-variable/inter"` trazia os sete subconjuntos (cirílico, grego,
+vietnamita…). O `dist/` saía com 218 kB de fontes em 7 arquivos; agora são **133 kB em 2**.
+
+**Honestidade sobre o ganho: é de artefato de build, não de tempo de carregamento.** O
+navegador só baixa o arquivo cujo `unicode-range` casa com o texto da página, então os cinco
+extras nunca eram baixados por ninguém. Nenhum usuário fica com a tela mais rápida por causa
+disto.
+
+**Custo assumido:** o pacote não expõe um CSS por subconjunto, então as duas regras
+`@font-face` são cópia literal do `wght.css` dele, dentro de `src/index.css`. Os `.woff2`
+continuam vindo do pacote. Se o pacote for atualizado, conferir se os `unicode-range`
+mudaram.
+
+---
+
+#### Logs: mudança mínima, padronização adiada com gatilho
+
+`requestLogger` deixou de escrever em dois casos: `NODE_ENV=test` (a suíte fazia uma
+requisição HTTP por teste, e 27 linhas de log poluíam o relatório do runner) e a rota
+`/health` (chamada em laço por monitoramento de uptime a partir da Sprint 16 — uma linha por
+checagem seria ruído permanente, e ruído é o que faz alguém parar de ler o log).
+
+**Precisão sobre o mecanismo, porque a analogia com o rate limiting engana:** `/health`
+também não tem limitador, mas por outro motivo — lá os limitadores são montados por router e
+`health.routes.js` nunca montou nenhum; não existe limitador global em `app.js`. No logger o
+middleware **é** global, então a exclusão precisou ser escrita.
+
+**A padronização de formato (texto vs. JSON) foi adiada de propósito** — ver o gatilho
+agora registrado na seção da Sprint 03: acontece quando existir destino real de agregação,
+na Sprint 16.
+
+**Registrado como pendência de segurança:** `utils/mailer.js` imprime o e-mail em texto puro
+e o token de verificação/recuperação **cru** no stdout. É o stub da Sprint 04 e ele lança
+erro em produção, então não há vazamento em produção — mas é o único ponto do backend que
+contraria a regra "nenhum log carrega token" (`06-seguranca.md`). Substituí-lo continua
+bloqueador da Sprint 16.
+
+---
+
+#### Fora de escopo, conscientemente
+
+- **`AbortController`** nas requisições em voo: `useApiQuery` já ignora respostas obsoletas
+  pela flag `active`. Abortar de verdade economiza rede, não corrige tela, e não há problema
+  observado.
+- **Memoização** (`useMemo`/`React.memo`): não existe lista longa nem lentidão medida.
+- **Compressão de resposta no backend** (`compression`): dependência nova, e o proxy da
+  Railway pode já resolver — pertence à Sprint 16, quando houver produção para medir.
+- **Renderizar só tabela ou só cartões** conforme a largura: trocaria CSS por medição de
+  viewport em JS e reintroduziria o risco que a Sprint 14 fechou (as duas visões divergirem).
+
+---
+
+**`shadcn` movido para `devDependencies`.** É CLI e folha de estilo de build, consumida como
+`@import "shadcn/tailwind.css"`; nunca é importada em JS de runtime.
+
+**Onde é aplicado:** `backend/src/config/env.js`, `backend/src/lib/prisma.js`,
+`backend/src/services/transaction.service.js`, `backend/src/services/transfer.service.js`,
+`backend/src/services/dashboard.service.js`, `backend/src/schemas/transaction.schema.js`,
+`backend/src/middlewares/requestLogger.js`, `backend/scripts/seed-perf.js` (novo),
+`backend/package.json`, `backend/.env.example`, `backend/.env.test.example`,
+`backend/bruno/6-dashboard/1-get-summary.bru`; `frontend/src/routes.jsx`,
+`frontend/src/index.css`, `frontend/src/pages/Dashboard.jsx`,
+`frontend/src/components/transaction/TransactionModal.jsx`, `frontend/package.json`.
+**Sem migration** — nenhum índice criado, nenhuma mudança em `schema.prisma`. **Sem mudança
+em regra de negócio**: a suíte da Sprint 13 continua **27/27** sem alteração.
+
 ## Decisões pendentes
 
 Estas ainda não foram tomadas — devem ser avaliadas conforme o objetivo do projeto e o que o desenvolvedor quer aprender, não por preferência pessoal ou "melhor prática" genérica. Serão discutidas na sprint técnica correspondente.
 
-- Estratégia de cache.
+- ~~Estratégia de cache.~~ **Resolvida na Sprint 15:** nenhuma camada de cache. A duplicação real foi removida por construção; ver o gatilho de revisão na seção da Sprint 15.
 - Provedor de serviço de e-mail.
 - Provedor de deploy / hospedagem.
 - CI/CD.
