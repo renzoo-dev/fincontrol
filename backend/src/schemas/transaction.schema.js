@@ -53,10 +53,21 @@ const listTransactionsQuerySchema = z
     // (aí a ordem padrão depende do status — ver transaction.service.js) de uma
     // escolha explícita do cliente.
     order: z.enum(['asc', 'desc'], { message: 'Ordem inválida' }).optional(),
+    // Teto de 10.000 (Sprint 15). `limit` já tinha teto; `page` não tinha
+    // nenhum, e é ela que custa caro: paginação por OFFSET faz o Postgres
+    // percorrer e descartar todas as linhas anteriores. Medido com 200.000
+    // movimentações — página 1: 0,65 ms; página 1.001: 14 ms; página 5.001:
+    // 69 ms; página 9.501: 92 ms. É crescimento linear, não um degrau.
+    //
+    // Por que 10.000 e não um número menor: com o `limit` máximo de 100, o teto
+    // alcança 1.000.000 de movimentações — muito além de qualquer uso pessoal,
+    // então nenhum usuário legítimo esbarra nele. O que ele impede é
+    // `?page=999999999` custar uma varredura inteira por requisição.
     page: z.coerce
       .number('Página inválida')
       .int('Página inválida')
       .min(1, 'Página inválida')
+      .max(10000, 'Página deve ser no máximo 10000')
       .default(1),
     // Teto de 100 para um cliente não conseguir pedir a base inteira numa requisição.
     limit: z.coerce

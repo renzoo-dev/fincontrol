@@ -21,6 +21,11 @@ docs {
 
   Resposta:
   - `totalBalance` — soma dos saldos atuais de todas as contas ativas (RN02).
+  - `accounts` — as contas ativas com o saldo atual de cada uma, no mesmo
+    formato de `GET /accounts` (Sprint 15). O serviço já as calculava para
+    somar o `totalBalance` e as descartava; o dashboard pedia `GET /accounts`
+    logo depois só para obter esta lista. `GET /accounts` continua existindo
+    e inalterado — é o recurso; isto é conveniência de uma tela.
   - `period.from` — dia 1 do mês corrente.
   - `period.to` — **hoje**, não o fim do mês: é o intervalo que de fato
     foi somado, porque só movimentações realizadas entram (RN09).
@@ -34,4 +39,6 @@ docs {
     nada muda aqui, e ela aparece em `GET /transactions?status=SCHEDULED`
     (RN09).
   - Exclua uma movimentação realizada: o impacto some na hora (RN11).
+  - Compare `accounts` com a resposta de `2-accounts/List Accounts`: os dois
+    devolvem exatamente os mesmos objetos, porque saem da mesma função.
 }

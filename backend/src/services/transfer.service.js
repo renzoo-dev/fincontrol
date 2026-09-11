@@ -2,7 +2,7 @@ const crypto = require('crypto');
 const prisma = require('../lib/prisma');
 const ApiError = require('../utils/ApiError');
 const { getAccountOwned } = require('./account.service');
-const { sanitizeTransaction, transactionInclude } = require('./transaction.service');
+const { sanitizeTransaction, transactionSelect } = require('./transaction.service');
 
 // RN12: cada perna pertence a uma Account, que pertence a um User.
 // Exige exatamente as duas pernas (OUT e IN) — não só >= 1 — para não
@@ -10,7 +10,7 @@ const { sanitizeTransaction, transactionInclude } = require('./transaction.servi
 async function getTransferLegsOwned(transferId, userId) {
   const legs = await prisma.transaction.findMany({
     where: { transferId, deletedAt: null, account: { userId, deletedAt: null } },
-    include: transactionInclude,
+    select: transactionSelect,
   });
 
   const outLeg = legs.find((leg) => leg.direction === 'OUT');
@@ -45,7 +45,7 @@ async function createTransfer(userId, data) {
         description: data.description ?? null,
         date: data.date,
       },
-      include: transactionInclude,
+      select: transactionSelect,
     }),
     prisma.transaction.create({
       data: {
@@ -57,7 +57,7 @@ async function createTransfer(userId, data) {
         description: data.description ?? null,
         date: data.date,
       },
-      include: transactionInclude,
+      select: transactionSelect,
     }),
   ]);
 
@@ -81,12 +81,15 @@ async function updateTransfer(transferId, userId, data) {
     throw new ApiError(400, 'Conta de origem e destino devem ser diferentes');
   }
 
-  if (data.fromAccountId) {
-    await getAccountOwned(data.fromAccountId, userId);
-  }
-  if (data.toAccountId) {
-    await getAccountOwned(data.toAccountId, userId);
-  }
+  // RN12: as contas novas informadas precisam ser do usuário autenticado. As
+  // duas verificações são independentes entre si — em sequência, uma esperava
+  // a outra à toa. `filter(Boolean)` deixa o array vazio quando o payload não
+  // troca conta nenhuma, e aí o Promise.all resolve sem tocar no banco.
+  await Promise.all(
+    [data.fromAccountId, data.toAccountId]
+      .filter(Boolean)
+      .map((accountId) => getAccountOwned(accountId, userId)),
+  );
 
   const shared = { amount: data.amount, description: data.description, date: data.date };
 
@@ -94,12 +97,12 @@ async function updateTransfer(transferId, userId, data) {
     prisma.transaction.update({
       where: { id: outLeg.id },
       data: { ...shared, accountId: fromAccountId },
-      include: transactionInclude,
+      select: transactionSelect,
     }),
     prisma.transaction.update({
       where: { id: inLeg.id },
       data: { ...shared, accountId: toAccountId },
-      include: transactionInclude,
+      select: transactionSelect,
     }),
   ]);
 

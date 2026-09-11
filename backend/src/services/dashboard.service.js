@@ -53,6 +53,17 @@ async function getSummary(userId) {
 
   return {
     totalBalance,
+    // Sprint 15: as contas já estavam calculadas aqui e eram descartadas — o
+    // dashboard pedia `GET /accounts` logo depois para obter exatamente esta
+    // lista, repetindo as duas consultas que `listAccounts` acabara de fazer.
+    // Devolvê-las remove uma ida à rede e duas consultas SQL por carga da tela,
+    // sem nenhuma camada de cache: a duplicação some por construção.
+    //
+    // É o MESMO objeto que `GET /accounts` devolve (mesma função, mesmo
+    // `sanitizeAccount`), não uma segunda forma de "conta" na API. `GET
+    // /accounts` continua existindo e inalterado — a tela de Contas depende
+    // dele, e ele é o recurso; isto aqui é conveniência de uma tela só.
+    accounts,
     // O intervalo que de fato foi somado — `to` é hoje, não o fim do mês.
     period: { from: toDateString(from), to: toDateString(to) },
     income: totals.income,
