@@ -4,6 +4,10 @@ node_modules/
 # Environment variables
 .env
 .env.test
+# Credencial do Postgres de produção (Supabase), usada só para disparos manuais
+# a partir da máquina local — o seed de categorias e, se preciso, um
+# `prisma migrate resolve`. Ver docs/05-decisoes-tecnicas.md, Sprint 16.
+.env.production.local
 
 # Build output
 dist/
