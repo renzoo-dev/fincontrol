@@ -33,9 +33,7 @@ const envSchema = z.object({
   // 32 caracteres é o piso para uma chave HMAC-SHA256 não ser o elo fraco da
   // assinatura do token. O placeholder do .env.example é recusado em produção
   // (só lá) para não atrapalhar quem acabou de clonar o projeto.
-  JWT_ACCESS_SECRET: z
-    .string()
-    .min(32, 'JWT_ACCESS_SECRET deve ter no mínimo 32 caracteres'),
+  JWT_ACCESS_SECRET: z.string().min(32, 'JWT_ACCESS_SECRET deve ter no mínimo 32 caracteres'),
   JWT_ACCESS_EXPIRES_IN: duration.default('15m'),
   JWT_REFRESH_EXPIRES_IN: duration.default('7d'),
 
@@ -45,7 +43,7 @@ const envSchema = z.object({
   APP_TIMEZONE: z.string().min(1).default('America/Sao_Paulo'),
 
   // Quantos proxies confiáveis existem à frente da aplicação (0 = nenhum, em
-  // desenvolvimento; 1 no Railway). É um NÚMERO de propósito, nunca `true`:
+  // desenvolvimento; 1 no Render). É um NÚMERO de propósito, nunca `true`:
   // confiar em todo X-Forwarded-For deixaria qualquer cliente forjar o próprio
   // IP e escapar dos limitadores por IP. Ver middlewares/rateLimit.js.
   TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(10).default(0),
@@ -63,6 +61,17 @@ const envSchema = z.object({
     .enum(['0', '1'])
     .default('0')
     .transform((value) => value === '1'),
+
+  // Envio de e-mail (Resend). Opcionais no schema e exigidas logo abaixo
+  // APENAS em produção: fora de produção o utils/mailer.js continua sendo o
+  // stub de console, e exigir uma chave de API para rodar `npm run dev` ou a
+  // suíte de testes seria atrito sem contrapartida.
+  RESEND_API_KEY: z.string().min(1).optional(),
+
+  // Remetente, no formato que o Resend aceita: "Nome <endereco@dominio>" ou
+  // só o endereço. O domínio precisa estar verificado no Resend, senão a API
+  // recusa o envio.
+  MAIL_FROM: z.string().min(1).optional(),
 });
 
 const result = envSchema.safeParse(process.env);
@@ -88,6 +97,18 @@ if (isProduction && result.data.JWT_ACCESS_SECRET === PLACEHOLDER_SECRET) {
 if (isProduction && result.data.PRISMA_LOG_QUERIES) {
   throw new Error(
     'PRISMA_LOG_QUERIES=1 não é permitido em produção — o SQL logado inclui os valores dos parâmetros.',
+  );
+}
+
+// Em produção o e-mail deixa de ser opcional: sem provedor, `register` e
+// `forgot-password` criam o token e não têm como entregá-lo, e o usuário fica
+// sem caminho para confirmar o cadastro ou recuperar a senha. Falhar no boot é
+// melhor do que descobrir isso pelo primeiro cadastro real.
+const faltandoEmProducao = ['RESEND_API_KEY', 'MAIL_FROM'].filter((nome) => !result.data[nome]);
+
+if (isProduction && faltandoEmProducao.length > 0) {
+  throw new Error(
+    `Variáveis de envio de e-mail obrigatórias em produção: ${faltandoEmProducao.join(', ')}.`,
   );
 }
 

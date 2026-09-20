@@ -13,7 +13,10 @@ const app = express();
 // Um NÚMERO de saltos, nunca `true`. Com `true`, o Express aceita o
 // X-Forwarded-For inteiro como veio, e qualquer cliente pode forjar o próprio
 // IP — o que anularia todos os limitadores por IP de middlewares/rateLimit.js.
-// 0 em desenvolvimento (sem proxy); 1 atrás do proxy do Railway.
+// 0 em desenvolvimento (sem proxy); 1 atrás do proxy do Render. O Render não
+// documenta o número de saltos, então o 1 é o ponto de partida seguro (errar
+// para baixo agrupa usuários; errar para cima deixa forjar o IP) e precisa ser
+// confirmado empiricamente — os dois testes estão em docs/05, Sprint 16.
 app.set('trust proxy', env.TRUST_PROXY_HOPS);
 
 // Não anunciar a tecnologia do servidor: não é uma defesa, mas é informação
