@@ -97,11 +97,19 @@ function Login() {
           </form>
         </CardContent>
 
-        <CardFooter>
+        <CardFooter className="flex-col items-start gap-2">
           <p className="text-sm text-muted-foreground">
             Ainda não tem conta?{' '}
             <Link to="/cadastro" className="underline underline-offset-4 hover:text-foreground">
               Criar conta
+            </Link>
+          </p>
+          <p className="text-sm text-muted-foreground">
+            <Link
+              to="/esqueci-senha"
+              className="underline underline-offset-4 hover:text-foreground"
+            >
+              Esqueci minha senha
             </Link>
           </p>
         </CardFooter>
