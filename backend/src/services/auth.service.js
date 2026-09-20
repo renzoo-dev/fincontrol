@@ -22,6 +22,45 @@ function parseDurationMs(duration) {
   return Number(match[1]) * DURATION_UNIT_MS[match[2]];
 }
 
+/**
+ * Envia e-mail sem deixar uma falha de entrega derrubar o fluxo de negócio.
+ *
+ * Isto existe desde que o mailer deixou de ser stub (Sprint 16). Antes, uma
+ * falha de envio era impossível; agora é uma chamada de rede a um terceiro, e
+ * cada ponto de chamada ganharia um modo de falha novo:
+ *
+ *   - `register`: o usuário JÁ foi criado quando o e-mail é enviado. Deixar o
+ *     erro subir devolveria 500 depois de gravar a conta — e a tentativa
+ *     seguinte bateria em 409 ("e-mail já cadastrado"). O usuário ficaria sem
+ *     conseguir cadastrar nem entender por quê.
+ *   - `forgotPassword`: a rota responde igual para e-mail existente e
+ *     inexistente, de propósito, para não revelar quem tem conta. Um 500 só
+ *     no caso "usuário existe" reintroduziria exatamente essa revelação, como
+ *     oráculo de enumeração.
+ *
+ * O log não carrega destinatário nem corpo: `to` é e-mail em texto puro e o
+ * corpo contém o token cru (docs/06-seguranca.md). `userId` já identifica o
+ * alvo para quem for investigar, e o EmailDeliveryError do mailer já foi
+ * construído para carregar só status e código.
+ */
+async function sendEmailBestEffort({ to, subject, body }, { flow, userId }) {
+  try {
+    await sendEmail({ to, subject, body });
+  } catch (error) {
+    console.error(
+      JSON.stringify({
+        type: 'error',
+        event: 'EMAIL_DELIVERY_FAILED',
+        timestamp: new Date().toISOString(),
+        flow,
+        userId,
+        status: error.status ?? null,
+        code: error.code ?? error.name ?? null,
+      }),
+    );
+  }
+}
+
 function sanitizeUser(user) {
   return {
     id: user.id,
@@ -81,14 +120,27 @@ async function register({ name, email, password }, { ip } = {}) {
   const expiresAt = new Date(Date.now() + EMAIL_VERIFICATION_EXPIRES_MS);
 
   await prisma.token.create({
-    data: { userId: user.id, type: 'EMAIL_VERIFICATION', tokenHash: hashToken(rawToken), expiresAt },
+    data: {
+      userId: user.id,
+      type: 'EMAIL_VERIFICATION',
+      tokenHash: hashToken(rawToken),
+      expiresAt,
+    },
   });
 
-  await sendEmail({
-    to: user.email,
-    subject: 'Confirme seu e-mail — FinControl',
-    body: `Token de verificação: ${rawToken}`,
-  });
+  const verifyUrl = `${env.FRONTEND_URL}/verificar-email?token=${rawToken}`;
+
+  await sendEmailBestEffort(
+    {
+      to: user.email,
+      subject: 'Confirme seu e-mail — FinControl',
+      body:
+        `Olá, ${user.name}!\n\n` +
+        `Confirme seu e-mail para ativar sua conta no FinControl:\n${verifyUrl}\n\n` +
+        'O link expira em 24 horas. Se não foi você quem criou a conta, ignore esta mensagem.',
+    },
+    { flow: 'register', userId: user.id },
+  );
 
   logSecurityEvent(EVENTS.REGISTER, { userId: user.id, ip });
 
@@ -120,7 +172,9 @@ async function login({ email, password }, { ip } = {}) {
   logSecurityEvent(EVENTS.LOGIN_SUCCESS, { userId: user.id, ip });
 
   const accessToken = signAccessToken(user.id);
-  const { rawToken: refreshToken, expiresAt: refreshTokenExpiresAt } = await issueRefreshToken(user.id);
+  const { rawToken: refreshToken, expiresAt: refreshTokenExpiresAt } = await issueRefreshToken(
+    user.id,
+  );
 
   return { user: sanitizeUser(user), accessToken, refreshToken, refreshTokenExpiresAt };
 }
@@ -205,11 +259,20 @@ async function forgotPassword(email, { ip } = {}) {
     data: { userId: user.id, type: 'PASSWORD_RESET', tokenHash: hashToken(rawToken), expiresAt },
   });
 
-  await sendEmail({
-    to: user.email,
-    subject: 'Recuperação de senha — FinControl',
-    body: `Token de recuperação: ${rawToken}`,
-  });
+  const resetUrl = `${env.FRONTEND_URL}/redefinir-senha?token=${rawToken}`;
+
+  await sendEmailBestEffort(
+    {
+      to: user.email,
+      subject: 'Recuperação de senha — FinControl',
+      body:
+        `Olá, ${user.name}!\n\n` +
+        `Para definir uma nova senha no FinControl, acesse:\n${resetUrl}\n\n` +
+        'O link expira em 1 hora. Se não foi você quem pediu, ignore esta mensagem — ' +
+        'sua senha atual continua valendo.',
+    },
+    { flow: 'forgot_password', userId: user.id },
+  );
 }
 
 async function resetPassword({ token: rawToken, password }, { ip } = {}) {

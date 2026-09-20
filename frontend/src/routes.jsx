@@ -42,6 +42,13 @@ const page = (load) => async () => ({ Component: (await load()).default });
 const router = createBrowserRouter([
   { path: '/login', lazy: page(() => import('@/pages/Login')) },
   { path: '/cadastro', lazy: page(() => import('@/pages/Register')) },
+
+  // Fluxo de e-mail (Sprint 16). Públicas de propósito: quem chega aqui vem de
+  // um link de e-mail, sem sessão — confirmar o cadastro e redefinir a senha
+  // são justamente as duas coisas que se faz DE FORA da conta.
+  { path: '/verificar-email', lazy: page(() => import('@/pages/VerifyEmail')) },
+  { path: '/esqueci-senha', lazy: page(() => import('@/pages/ForgotPassword')) },
+  { path: '/redefinir-senha', lazy: page(() => import('@/pages/ResetPassword')) },
   {
     // Rota sem `path`: só agrupa. Tudo aninhado aqui passa pelo ProtectedRoute
     // antes de renderizar, então a proteção é declarada uma vez só — não há como

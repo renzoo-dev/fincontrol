@@ -6,19 +6,31 @@ const { sendSuccess } = require('../utils/response');
 const REFRESH_COOKIE_NAME = 'refreshToken';
 const REFRESH_COOKIE_PATH = '/auth';
 
-// Em produção, frontend (Vercel) e API (Railway) ficam em domínios diferentes —
-// sites diferentes, do ponto de vista do navegador. Com sameSite='lax' o cookie
-// de refresh simplesmente não seria enviado e a sessão morreria a cada reload.
-// 'none' resolve, e exige secure=true — por isso os dois andam juntos.
+// sameSite='lax' nos DOIS ambientes; só `secure` varia (Sprint 16).
 //
-// Em desenvolvimento continua 'lax': localhost:5173 e localhost:3000 são o
-// mesmo site, e 'none' + secure exigiria https local.
+// Isto revisa a decisão da Sprint 12, que usava 'none' em produção. Na época o
+// frontend ficaria em *.vercel.app e a API em *.up.railway.app — sites
+// diferentes para o navegador, onde 'lax' não enviaria o cookie e a sessão
+// morreria a cada reload. Com o domínio próprio definido na Sprint 16, os dois
+// passaram a ser app.renzodev.com.br e api.renzodev.com.br: mesmo domínio
+// registrável (mesmo eTLD+1), portanto MESMO SITE, e 'lax' volta a funcionar.
 //
-// Trade-off registrado em docs/05-decisoes-tecnicas.md (Sprint 12): com 'none'
-// perde-se a proteção CSRF implícita que o 'lax' dava ao POST /auth/refresh.
-const refreshCookieOptions = env.isProduction
-  ? { sameSite: 'none', secure: true }
-  : { sameSite: 'lax', secure: false };
+// O ganho é concreto: 'lax' devolve a proteção CSRF implícita do
+// POST /auth/refresh que a Sprint 12 registrou ter aberto mão, e deixa de
+// depender de cookie de terceiros — que Safari e Brave bloqueiam por padrão.
+//
+// ATENÇÃO AO MUDAR DE DOMÍNIO: este valor depende de frontend e API
+// compartilharem o eTLD+1. Se um dos dois sair do renzodev.com.br, 'lax' para
+// de enviar o cookie e a sessão morre no reload, sem erro visível. Não é
+// configurável por variável de ambiente de propósito — seria complexidade
+// antecipada para um cenário que não existe (docs/05-decisoes-tecnicas.md).
+//
+// Nada disso dispensa CORS: app. e api. são o mesmo SITE e origens DIFERENTES.
+// `cors({ credentials: true })` em app.js e `credentials: 'include'` em
+// frontend/src/lib/api.js continuam necessários.
+//
+// `secure` continua variando: em desenvolvimento não há https em localhost.
+const refreshCookieOptions = { sameSite: 'lax', secure: env.isProduction };
 
 function setRefreshCookie(res, refreshToken, expiresAt) {
   res.cookie(REFRESH_COOKIE_NAME, refreshToken, {
@@ -104,4 +116,13 @@ async function resetPassword(req, res) {
   sendSuccess(res, null);
 }
 
-module.exports = { register, login, refresh, logout, me, verifyEmail, forgotPassword, resetPassword };
+module.exports = {
+  register,
+  login,
+  refresh,
+  logout,
+  me,
+  verifyEmail,
+  forgotPassword,
+  resetPassword,
+};
