@@ -1,0 +1,131 @@
+# CI do FinControl (Sprint 16).
+#
+# Só CI: o deploy é nativo das plataformas (Render e Vercel publicam sozinhas a
+# cada push na main), então nenhum token de deploy precisa existir como secret
+# aqui. Ver docs/05-decisoes-tecnicas.md, Sprint 16.
+#
+# A `main` não tem branch protection, então este workflow é informativo, não um
+# portão. Quem faz o papel de portão é a opção de auto-deploy do Render
+# condicionada a "after CI checks pass".
+#
+# O repositório é privado, onde vale o teto de 2.000 min/mês do plano gratuito
+# do GitHub Actions — por isso o `concurrency` abaixo cancela execuções
+# superadas em vez de deixar duas rodando pelo mesmo PR.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+# Uma execução por branch. Um push novo cancela a anterior, que já não interessa
+# a ninguém e só consumiria minutos.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Backend (lint + testes)
+    runs-on: ubuntu-latest
+
+    defaults:
+      run:
+        working-directory: backend
+
+    services:
+      postgres:
+        # Mesma major do Postgres de desenvolvimento (16.15 na máquina do
+        # desenvolvedor). Os testes são de integração contra um banco de
+        # verdade, então a versão importa: NUMERIC, TRUNCATE ... CASCADE e os
+        # CHECK constraints precisam se comportar como em dev e em produção.
+        image: postgres:16
+        env:
+          POSTGRES_USER: fincontrol
+          POSTGRES_PASSWORD: fincontrol
+          # O nome PRECISA terminar em "_test": tests/helpers/db.js recusa
+          # rodar caso contrário, porque a suíte trunca todas as tabelas antes
+          # de cada teste. Não é cosmético — é o que faz a suíte iniciar.
+          POSTGRES_DB: fincontrol_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+
+      # Dispara o postinstall (`prisma generate`). O client gerado é ignorado
+      # pelo git (src/generated/prisma/), então sem este passo nenhum require
+      # de lib/prisma.js resolveria.
+      - name: Instalar dependências
+        run: npm ci
+
+      # A suíte roda com `node --env-file=.env.test`, e esse arquivo é ignorado
+      # pelo git. Os valores abaixo são descartáveis de propósito: o banco é
+      # efêmero e o segredo é de teste, então nenhum GitHub Secret é necessário.
+      - name: Preparar .env.test
+        run: |
+          cat > .env.test <<'EOF'
+          NODE_ENV=test
+          DATABASE_URL=postgresql://fincontrol:fincontrol@localhost:5432/fincontrol_test?schema=public
+          JWT_ACCESS_SECRET=ci-secret-descartavel-com-mais-de-32-caracteres
+          JWT_ACCESS_EXPIRES_IN=15m
+          JWT_REFRESH_EXPIRES_IN=7d
+          FRONTEND_URL=http://localhost:5173
+          APP_TIMEZONE=America/Sao_Paulo
+          TRUST_PROXY_HOPS=0
+          EOF
+
+      # Equivalente ao `npm run test:db` da documentação: aplica as migrations
+      # no banco efêmero. Sem isto os 27 testes falhariam por falta de schema,
+      # não por erro real de código.
+      - name: Aplicar migrations no banco de teste
+        run: npm run test:db
+
+      - name: Testes
+        run: npm test
+
+      - name: Lint
+        run: npm run lint
+
+  frontend:
+    name: Frontend (lint + build)
+    runs-on: ubuntu-latest
+
+    defaults:
+      run:
+        working-directory: frontend
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Instalar dependências
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      # O build é o teste do frontend aqui: ele quebra em import inexistente,
+      # export errado e erro de sintaxe — que é o que a Sprint 09 já usava para
+      # encontrar dependência esquecida em placeholder.js. Não há suíte de
+      # testes de frontend (decisão registrada na Sprint 13).
+      - name: Build
+        env:
+          VITE_API_URL: http://localhost:3000
+        run: npm run build

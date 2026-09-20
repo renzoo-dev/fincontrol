@@ -33,8 +33,29 @@ function requestLogger(req, res, next) {
 
   res.on('finish', () => {
     const durationMs = Number(process.hrtime.bigint() - start) / 1e6;
+
+    // Uma linha JSON por requisição (Sprint 16). Fecha o gatilho registrado nas
+    // Sprints 03 e 15: o formato só seria decidido quando existisse destino
+    // real de agregação, e agora existe — o log explorer do Render, que recebe
+    // este stdout. Uma linha JSON é indexável por qualquer coletor; texto livre
+    // exigiria parser próprio em qualquer destino.
+    //
+    // Os nomes de campo seguem o padrão que utils/securityLog.js já
+    // estabeleceu: `type` como discriminador da linha e `timestamp` em ISO.
+    // Um padrão só, não duas convenções JSON convivendo no mesmo stdout.
+    //
+    // `url` é o originalUrl completo (com query string), como já era no
+    // formato de texto. docs/06-seguranca.md depende de nenhuma rota aceitar
+    // token ou segredo por query string — isso continua valendo.
     console.log(
-      `[${new Date().toISOString()}] ${method} ${originalUrl} ${res.statusCode} - ${durationMs.toFixed(1)}ms`,
+      JSON.stringify({
+        type: 'request',
+        timestamp: new Date().toISOString(),
+        method,
+        url: originalUrl,
+        status: res.statusCode,
+        durationMs: Number(durationMs.toFixed(1)),
+      }),
     );
   });
 
