@@ -425,15 +425,56 @@ poder não ser feito:
 
 Publicar o MVP.
 
-### Tarefas
+> A sprint tem duas metades que **não** se resolvem no mesmo lugar. O repositório
+> ficou pronto para produção; a configuração das plataformas é manual, feita pelo
+> desenvolvedor nos painéis da Vercel, do Render e do Supabase. Um checklist único
+> esconderia essa diferença, então eles estão separados abaixo.
 
-- [ ] Configurar ambiente de produção (Vercel para `frontend/`, Railway para `backend/` — root directory apontando para cada subpasta do monorepo).
-- [ ] Configurar banco de produção e variáveis de ambiente.
-- [ ] Configurar HTTPS e domínio.
-- [ ] Configurar migrations em produção.
-- [ ] Configurar CI/CD.
-- [ ] Configurar monitoramento básico.
-- [ ] Testar produção.
+### Feito no repositório
+
+- [x] **Backend passa a iniciar fora do localhost.** Quatro defeitos que só se
+      manifestariam em produção: `npm start` com `--env-file=.env` (arquivo que não
+      existe lá, e o Node aborta), Prisma Client gitignorado e nunca gerado, versão do
+      Node não pinada (o `require` de um `.ts` depende dela), e `prisma`/`dotenv` em
+      `devDependencies` — que `NODE_ENV=production` faria o `npm ci` pular.
+- [x] **Provedor de e-mail real (Resend)** no lugar do stub, com `fetch` nativo e sem
+      dependência nova. Remove o bloqueador registrado desde a Sprint 04.
+- [x] **Seed idempotente**, porque em produção ele é disparado à mão.
+- [x] **Cookie de refresh em `sameSite=lax`**, possível agora que `app.` e `api.`
+      dividem o mesmo domínio registrável. Revisa a Sprint 12.
+- [x] **Logs de requisição em JSON**, fechando o gatilho das Sprints 03 e 15.
+- [x] **Rewrite SPA** (`frontend/vercel.json`) — sem ele, `/contas` direto ou F5 dá 404.
+- [x] **CI no GitHub Actions**: lint e os 27 testes contra um Postgres 16 efêmero.
+
+### A fazer nos painéis (manual)
+
+- [ ] Supabase: projeto na mesma região AWS do serviço do Render; copiar a string do
+      **Session pooler** (a *Direct connection* é IPv6, e o Render não tem saída IPv6).
+- [ ] Render: Web Service free, root directory `backend`; build
+      `npm ci && npx prisma migrate deploy` (o plano free não tem pre-deploy command);
+      start `npm start`; health check `/health`; variáveis (com `TRUST_PROXY_HOPS=1`);
+      auto-deploy "after CI checks pass", se o painel oferecer.
+- [ ] Vercel: root directory `frontend/`; variável `VITE_API_URL`.
+- [ ] Resend: verificar o domínio de envio (SPF + DKIM).
+- [ ] DNS, no painel do Registro.br: `app.renzodev.com.br` → Vercel,
+      `api.renzodev.com.br` → Render. Nenhum dos dois existe hoje.
+- [ ] Commitar o `.gitignore` **antes** de criar `backend/.env.production.local`; então rodar o
+      seed de categorias **uma vez**, da máquina local (comando em `05-decisoes-tecnicas.md`).
+- [ ] UptimeRobot free (5 min) apontando para `https://api.renzodev.com.br/health`.
+- [ ] Verificar `TRUST_PROXY_HOPS` com os dois testes de `05-decisoes-tecnicas.md`.
+- [ ] Testar produção — roteiro de 9 passos em `05-decisoes-tecnicas.md`, Sprint 16.
+
+### Ampliações acordadas durante a sprint
+
+Não estavam nas tarefas originais; entraram por decisão explícita do desenvolvedor,
+como as da Sprint 14, e estão justificadas em `05-decisoes-tecnicas.md`.
+
+- [x] **Telas `/verificar-email`, `/esqueci-senha` e `/redefinir-senha`.** Os quatro
+      endpoints existiam desde a Sprint 04, mas nenhuma sprint previu a interface: o
+      e-mail levava o token cru e não havia onde colá-lo. Sem isso, "cadastro →
+      confirmação de e-mail" da Sprint 18 não teria como ser exercitado.
+- [x] **Entrega de e-mail como *best effort*.** Consequência direta de o mailer deixar
+      de ser stub — ver a justificativa em `05-decisoes-tecnicas.md`.
 
 ---
 
