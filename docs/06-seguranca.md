@@ -22,7 +22,13 @@ O sistema deve ter: cadastro, login, logout, verificação de e-mail, recuperaç
 
 Definido na Sprint 04 e revisado na Sprint 12 (ver `05-decisoes-tecnicas.md`): JWT de acesso (15 min, em memória no cliente — nunca `localStorage`) + refresh token opaco de alta entropia, guardado apenas como hash SHA-256, com rotação single-use e revogação em logout e reset de senha. Transporte do refresh em cookie `httpOnly`, restrito a `path=/auth`.
 
-`sameSite` varia por ambiente: `lax` em desenvolvimento, `none` + `secure` em produção (frontend e API ficam em domínios diferentes, então `lax` impediria o envio do cookie). **Trade-off registrado:** com `none` perde-se a proteção CSRF implícita do `lax` no `POST /auth/refresh`; o impacto é baixo porque a resposta não é legível cross-origin e a rotação single-use faz um refresh forjado apenas derrubar a sessão da vítima.
+`sameSite` é **`lax` nos dois ambientes** desde a Sprint 16; só `secure` varia (não há https em localhost). Isso revisa a Sprint 12, que usava `none` em produção porque a premissa era frontend e API em domínios diferentes (`*.vercel.app` e `*.up.railway.app`). Com o domínio próprio, `app.renzodev.com.br` e `api.renzodev.com.br` compartilham o mesmo domínio registrável (mesmo eTLD+1) e são **mesmo site**, então `lax` envia o cookie normalmente.
+
+**O trade-off de CSRF registrado na Sprint 12 está fechado:** `lax` devolve a proteção implícita do `POST /auth/refresh`, e o cookie deixa de ser cookie de terceiros — que Safari (ITP) e Brave bloqueiam por padrão, o que faria a sessão morrer no reload sem erro visível.
+
+**Atenção ao mudar de domínio:** o valor depende de frontend e API compartilharem o eTLD+1. Se um dos dois sair do `renzodev.com.br`, `lax` para de enviar o cookie e a sessão morre no reload, silenciosamente. Não é configurável por variável de ambiente de propósito.
+
+**Isso não dispensa CORS.** *Same-site* compara o domínio registrável e decide se o navegador **anexa** o cookie; *same-origin* compara esquema + host + porta e decide se o navegador **entrega a resposta** ao JS. `app.` e `api.` são o mesmo site e origens diferentes: `cors({ credentials: true })` e `credentials: 'include'` continuam necessários.
 
 **Limitação conhecida:** o access token continua válido até 15 min após logout ou reset de senha — inerente ao JWT stateless. O refresh é revogado na hora.
 
@@ -56,9 +62,14 @@ Necessário para impedir abuso, especialmente em: login, cadastro, recuperação
 
 **Limitação conhecida:** o store em memória zera a cada restart e não é compartilhado entre réplicas. Aceito para o MVP (uma instância); trocar por Redis é substituir a opção `store`.
 
+**O que "restart" significa em produção (Sprint 16):** cada deploy, e os *restarts* não programados que o plano free do Render admite acontecer a qualquer momento. Haveria um terceiro — o *spin-down* após 15 min sem tráfego —, mas o monitor de uptime de 5 min mantém o serviço acordado e ele não ocorre. Isso importa porque `registerLimiter`, `passwordResetLimiter` e `tokenLimiter` têm janela de **1 hora**: com o serviço dormindo a cada 15 min de silêncio, a janela efetiva desses três cairia para ~15 min sem nada no código indicar isso. Se o monitor for desligado ou espaçado, esta limitação volta.
+
 ## HTTPS
 
-Em produção, toda comunicação deve usar HTTPS.
+Em produção, toda comunicação deve usar HTTPS. Vercel e Render emitem e renovam os
+certificados automaticamente, inclusive para os domínios próprios
+(`app.renzodev.com.br` e `api.renzodev.com.br`). `Strict-Transport-Security` é enviado
+apenas em produção (ver "Headers de segurança").
 
 ## Validação
 
@@ -68,7 +79,7 @@ Dados enviados pelo cliente nunca são confiáveis. Validação deve existir sem
 
 O sistema registra eventos de segurança relevantes: login realizado, login falho, criação de conta, verificação de e-mail, recuperação de senha, e outras operações sensíveis.
 
-**Implementado na Sprint 12** (`backend/src/utils/securityLog.js`): uma linha JSON por evento, no console. O destino de agregação ainda é decisão pendente (observabilidade); JSON desde já para que um coletor futuro indexe campos sem parser próprio.
+**Implementado na Sprint 12** (`backend/src/utils/securityLog.js`): uma linha JSON por evento, no console. **Destino definido na Sprint 16:** o log explorer do Render, que recebe o stdout do serviço. O formato escolhido na Sprint 12 se pagou sem precisar de coletor próprio — uma linha JSON é indexável por qualquer destino, e é por isso que a decisão não ficou presa à plataforma. **A retenção e o que dá para filtrar precisam ser conferidos no painel**, não presumidos.
 
 Eventos: `AUTH_LOGIN_SUCCESS`, `AUTH_LOGIN_FAILURE`, `AUTH_REGISTER`, `AUTH_EMAIL_VERIFIED`, `AUTH_PASSWORD_RESET_REQUESTED`, `AUTH_PASSWORD_RESET`, `AUTH_REFRESH_REJECTED`, `RATE_LIMIT_EXCEEDED`.
 
@@ -83,7 +94,9 @@ Regras que valem para todo log do sistema, não só os de auditoria:
 - **Nenhum log carrega senha, token, segredo ou corpo de requisição.**
 - **Stack trace só em 5xx.** Um 4xx é comportamento normal de API (senha errada, validação, recurso de outro usuário) e vira uma linha `[aviso]` — antes, um "e-mail inválido" imprimia dezenas de linhas e afogava no ruído o 500 que de fato importa.
 - **Nenhuma rota deve aceitar token ou segredo por query string.** `requestLogger` registra `originalUrl` completa; hoje nenhum token trafega por ali, e isso precisa continuar verdadeiro.
-- **Exceção conhecida e aceita: o stub de e-mail.** `backend/src/utils/mailer.js` imprime no stdout o endereço em texto puro **e o token de verificação/recuperação cru**. É o único ponto do backend que contradiz a primeira regra desta lista. É aceitável **apenas** porque o stub lança erro quando `NODE_ENV=production` — o bloqueio é em runtime, não uma promessa de bom senso. Substituí-lo por um provedor real é bloqueador da Sprint 16 (Deploy).
+- **A exceção do stub de e-mail foi fechada na Sprint 16.** `backend/src/utils/mailer.js` passou a enviar de verdade (Resend) quando `NODE_ENV=production`, e o e-mail leva um **link** para o frontend em vez do token cru. O stub de console continua fora de produção, onde imprimir o token é o próprio mecanismo de teste. Falha de entrega vira log com `event: EMAIL_DELIVERY_FAILED`, carregando apenas `userId`, `status` e `code` — nunca destinatário nem corpo (ver `EmailDeliveryError` em `mailer.js`).
+- **O token continua fora da query string da API.** As telas `/verificar-email` e `/redefinir-senha` leem o token da URL do **frontend** e o enviam no **corpo** do POST. A regra acima — da qual `requestLogger` depende, por registrar `originalUrl` inteira — segue valendo.
+- **Formato: uma linha JSON por requisição** (Sprint 16), com os mesmos nomes de campo que `securityLog.js` estabeleceu (`type` como discriminador, `timestamp` em ISO). Um padrão só no stdout.
 - **Consultas SQL não são logadas por padrão.** `PRISMA_LOG_QUERIES=1` liga o log de query do Prisma para análise de performance; o SQL impresso carrega os valores dos parâmetros (inclusive o hash de senha num INSERT de usuário), então `src/config/env.js` **recusa o boot** se a variável vier ligada em produção.
 - **`/health` não gera linha de log.** É chamada em laço por monitoramento de uptime; uma linha por checagem afogaria o resto no ruído. A exclusão é explícita em `requestLogger.js` — o middleware é global, diferente dos limitadores de rate limiting, que são montados por router e nunca alcançaram `/health`.
 - **Erros do Prisma não são repassados ao cliente.** A mensagem contém SQL e nome de coluna; `errorHandler` mapeia os códigos conhecidos (P2002, P2003, P2023, P2025) para mensagens próprias.

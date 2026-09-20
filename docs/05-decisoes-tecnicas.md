@@ -1640,15 +1640,504 @@ bloqueador da Sprint 16.
 **Sem migration** — nenhum índice criado, nenhuma mudança em `schema.prisma`. **Sem mudança
 em regra de negócio**: a suíte da Sprint 13 continua **27/27** sem alteração.
 
+### Sprint 16 — Deploy
+
+Fecha quatro das cinco decisões pendentes listadas abaixo, mais o gatilho de formato de
+log registrado nas Sprints 03 e 15.
+
+---
+
+#### Hospedagem: Vercel (frontend) + Render (backend) + Supabase (Postgres)
+
+Confirma a direção que a decisão de monorepo já antecipava: cada plataforma com *root
+directory* apontando para uma subpasta. **Isso é configuração de painel, não de código** —
+nenhum arquivo do repositório define root directory, e o `vercel.json` é lido de *dentro*
+dele.
+
+**A Railway foi a primeira escolha e foi descartada por custo.** Ela não tem mais tier
+gratuito permanente: são US$5 de crédito por 30 dias e depois cobrança. O Render tem plano
+free de verdade, sem cartão; o Supabase tem free permanente para o Postgres. A Vercel Hobby
+continua gratuita para uso não comercial.
+
+**O que a troca custou — e por que o custo some na prática.** Uma instância free do Render
+dorme após 15 min sem tráfego e leva ~30–60 s para responder na primeira requisição depois
+disso. O trade-off foi aceito para portfólio e uso pessoal. Mas a decisão de monitoramento
+(abaixo) usa o UptimeRobot batendo em `/health` a cada 5 min, e isso **mantém o serviço
+acordado**, então na prática o cold start não acontece. É importante que a documentação diga
+isso, senão descreve um comportamento que não existe.
+
+**Banco e backend passaram a ser plataformas diferentes.** Antes o Postgres seria provisionado
+na mesma plataforma do backend. Agora a `DATABASE_URL` aponta para fora, e isso traz três
+consequências concretas:
+
+- **Usar o *Session pooler* do Supabase, nunca a *Direct connection*.** O host direto
+  (`db.<ref>.supabase.co`) resolve **só para IPv6** no plano free, e **o Render não tem saída
+  IPv6** — a conexão falha com `ENETUNREACH`. O pooler (`aws-0-<região>.pooler.supabase.com`,
+  porta 5432, usuário `postgres.<ref>`) atende por IPv4. É o erro mais comum dessa combinação,
+  e ele aparece só em produção.
+- **Uma `DATABASE_URL` só, sem `directUrl`.** A documentação do Supabase recomenda *session
+  mode* para servidor persistente: ele aceita prepared statements e advisory locks, então serve
+  ao mesmo tempo para a aplicação e para o `prisma migrate deploy`. O `directUrl` do
+  `schema.prisma` só seria necessário com o *transaction pooler* (porta 6543), que é para
+  serverless. **Nada mudou em `schema.prisma`.**
+- **`connection_limit` pequeno na URL (ex.: 5) e `sslmode=require`.** O pool do Prisma é
+  dimensionado pelas CPUs que o host reporta; numa máquina compartilhada isso pode estourar o
+  limite de clientes do pooler no plano free. E `sslmode=require` faz a conexão falhar
+  explicitamente em vez de aceitar tráfego sem TLS.
+
+**Região:** o Render não tem região na América do Sul. O Supabase deve ser criado na **mesma
+região AWS** do serviço no Render (ex.: Render *Virginia* + Supabase *us-east-1*). O que
+importa é a distância entre backend e banco, não entre banco e usuário: uma tela dispara
+várias consultas — o dashboard sozinho faz quatro —, e cada salto extra é multiplicado por
+elas.
+
+**Nenhuma variável nova além da `DATABASE_URL`.** O projeto usa o Supabase só como Postgres;
+não há SDK, nem chave `anon`, nem `service_role`. E nada no código era específico da Railway —
+não havia nenhuma referência a variáveis `RAILWAY_*`.
+
+---
+
+#### Migrations no *build command*, porque o Render free não tem *pre-deploy*
+
+`prisma migrate deploy` continua sendo o mecanismo — trocar de plataforma e de banco não muda
+isso. O que muda é **onde** ele roda: o *pre-deploy command* do Render é exclusivo dos planos
+pagos, então o comando passou para o **build command**: `npm ci && npx prisma migrate deploy`.
+
+**Alternativas descartadas:** no *start command*, rodaria de novo a cada restart do serviço,
+somando tempo a cada partida; manual, da máquina local, perderia a automação e abriria a
+janela "código novo no ar com schema velho".
+
+**O que a documentação do Render garante** (sem exceção declarada para o plano free): se o
+build falha, *"Render cancels the deploy, and your original service instance continues running
+without interruption"*; se a instância nova não passa no health check, *"Render cancels the
+entire deploy and reverts to instances running the previous version"*. O `&&` garante que uma
+migration com erro derrube o build.
+
+**Onde essa proteção não alcança — dois casos que precisam ser sabidos de antemão:**
+
+1. **Migration aplicada e deploy cancelado depois** (o start quebra, ou `/health` falha): o
+   Render reverte o **código**, não o **banco**. A versão antiga volta a servir com o schema
+   novo. Daí a regra: **toda migration precisa ser compatível com o código anterior** —
+   adicionar numa migration, remover só numa posterior. O *pre-deploy* pago teria exatamente o
+   mesmo buraco; não é uma perda da troca de plataforma.
+2. **Migration que falha no meio.** No Postgres os comandos de uma migration rodam em transação
+   e são desfeitos, mas o Prisma registra a falha em `_prisma_migrations` e **todo
+   `migrate deploy` seguinte para com o erro P3009**. Ou seja: o deploy que falhou é seguro, mas
+   os próximos ficam travados até alguém rodar `prisma migrate resolve --rolled-back <nome>`
+   contra o banco de produção, pela máquina local, com o mesmo cuidado descrito no seed.
+
+---
+
+#### Quatro defeitos que só apareceriam em produção
+
+Nenhum deles se manifesta em desenvolvimento, e é por isso que valem registro.
+
+**1. `npm start` abortava.** O script era `node --env-file=.env src/index.js`. Em produção
+não existe `.env` (a plataforma injeta no processo) e o **Node aborta se o arquivo passado
+para `--env-file` não existir** — não é um aviso, é falha de boot. `start` passou a ser
+`node src/index.js`; `dev` e `test` continuam com `--env-file`, que é onde o arquivo existe.
+Mesmo defeito no comando de `seed` de `prisma.config.ts`.
+
+**2. O Prisma Client não existiria no container.** `src/generated/prisma/` é ignorado pelo
+git e `src/lib/prisma.js` faz `require('../generated/prisma/client.ts')`. Sem um passo que
+gere o client, o primeiro `require` quebra. Resolvido com `"postinstall": "prisma generate"`
+— que também conserta clone novo em máquina nova.
+
+**3. A versão do Node não estava pinada.** Aquele `require` é de um arquivo **`.ts`**, e só
+funciona por causa do type stripping nativo (Node ≥ 22.18 / 23.6 — ver Sprint 02). Sem
+`engines.node`, a plataforma poderia escolher uma major em que a aplicação não sobe, e o
+erro pareceria do Prisma. `"engines": { "node": "24.x" }` nos dois `package.json`.
+
+**4. `prisma` e `dotenv` foram movidos de `devDependencies` para `dependencies`.**
+
+**Por quê, e por que não é preferência:** as variáveis de serviço do Render valem para build
+**e** runtime, então `NODE_ENV=production` faz o `npm ci` pular devDependencies. Sem o CLI
+do `prisma`, o `postinstall` falha; sem `dotenv`, o CLI não consegue nem carregar
+`prisma.config.ts`, que o importa na primeira linha. E o CLI é executado em produção de
+qualquer forma — no Render, **dentro do próprio build**, que é onde `prisma generate` e
+`prisma migrate deploy` rodam. O argumento vale igual em qualquer plataforma que injete
+`NODE_ENV=production` no build; só o nome mudou.
+
+As duas versões ficaram **exatas** (`6.19.3` e `16.4.5`), não com caret. O `npm install`
+tinha afrouxado o Prisma para `^6.19.3`, o que contraria a decisão da Sprint 01 de manter
+CLI e `@prisma/client` sempre na mesma versão — com caret, o CLI poderia subir para 6.20
+enquanto o client fica em 6.19.3.
+
+---
+
+#### Provedor de e-mail: Resend, com `fetch` nativo
+
+Fecha a pendência "Provedor de serviço de e-mail" e remove o bloqueador registrado na
+Sprint 04 (`utils/mailer.js` lançava erro em produção, então `POST /auth/register` devolvia
+500).
+
+**Sem SDK e sem dependência nova.** O pacote `resend` só embrulharia um POST HTTP; o
+`fetch` nativo faz a mesma chamada, e `04-arquitetura.md` pede para não adicionar biblioteca
+sem problema real. Fora de produção o stub de console continua — o teste manual não gasta
+cota, não exige rede e não precisa de chave.
+
+**Alternativas avaliadas:** Brevo (300/dia, aceita remetente verificado sem DNS — útil só se
+não houvesse domínio próprio, que passou a existir) e Amazon SES (mais barato em escala e
+melhor entregabilidade, mas a conta nasce em sandbox e a assinatura SigV4 exigiria o SDK da
+AWS como dependência nova — desproporcional ao volume de um MVP pessoal).
+
+**`RESEND_API_KEY` e `MAIL_FROM` são exigidas apenas em produção**, com o mesmo mecanismo
+que `env.js` já usava para o placeholder do `JWT_ACCESS_SECRET`: opcionais no schema Zod e
+checadas depois, contra `isProduction`.
+
+**O erro de entrega carrega só status HTTP e código do Resend.** `EmailDeliveryError` não
+expõe destinatário, corpo, nem o campo `message` devolvido pela API — `to` é e-mail em texto
+puro, o corpo contém o token cru, e o `message` do Resend costuma ecoar o valor recusado.
+Quem trata o erro acaba logando a mensagem, e `06-seguranca.md` proíbe as duas coisas.
+
+**Timeout de 10s** (`AbortSignal.timeout`): um provedor que para de responder não pode
+segurar a requisição do usuário até o timeout padrão do sistema.
+
+---
+
+#### Entrega de e-mail é *best effort* — e isso é uma correção de segurança
+
+`auth.service.js` ganhou `sendEmailBestEffort`: uma falha de entrega vira uma linha de log e
+**não** derruba o fluxo de negócio. Enquanto o mailer era stub isso não fazia diferença
+(ele nunca falhava); com uma chamada de rede a um terceiro, cada ponto de chamada ganhou um
+modo de falha novo.
+
+- **`register`:** o usuário **já foi criado** quando o e-mail é enviado. Deixar o erro subir
+  devolveria 500 depois de gravar a conta — e a tentativa seguinte bateria em 409 ("e-mail já
+  cadastrado"). O usuário ficaria sem conseguir cadastrar e sem entender por quê.
+- **`forgotPassword`:** a rota responde igual para e-mail existente e inexistente, de
+  propósito, para não revelar quem tem conta. Um 500 apenas no caso "usuário existe"
+  reintroduziria exatamente essa revelação — **um oráculo de enumeração de contas**, criado
+  sem querer ao tornar o mailer real. Este é o argumento mais forte dos dois.
+
+O log usa `type: 'error'` e `event: 'EMAIL_DELIVERY_FAILED'`, com `userId`, `status` e
+`code`. Sem destinatário e sem corpo.
+
+**Não passa por `securityLog.js` de propósito:** falha de entrega é evento operacional, não
+de segurança, e `06-seguranca.md` trata a assinatura de `logSecurityEvent` como ponto de
+controle — diluir a lista de eventos enfraqueceria isso.
+
+---
+
+#### E-mail com link, não token cru
+
+Os corpos passaram a levar `${FRONTEND_URL}/verificar-email?token=...` e
+`/redefinir-senha?token=...`. Antes era `Token de verificação: <hex>`, só utilizável colado
+no Bruno.
+
+**Isto fecha a exceção registrada em `06-seguranca.md`:** o stub era o único ponto do backend
+que imprimia e-mail em texto puro e token cru no stdout.
+
+**O token continua fora da query string da API.** As três telas leem o token da URL do
+**frontend** e o enviam no **corpo** do POST, como os schemas de `auth.schema.js` já exigiam.
+A regra "nenhuma rota aceita token por query string" — da qual `requestLogger` depende, por
+registrar `originalUrl` inteira — segue valendo.
+
+**As telas limpam a URL com `history.replaceState` assim que leem o token**, porque ele
+continua válido até ser consumido e uma URL com token sobrevive no histórico do navegador.
+
+---
+
+#### Ampliação de escopo: as três telas do fluxo de e-mail
+
+`/verificar-email`, `/esqueci-senha` e `/redefinir-senha` **não estavam em nenhuma sprint**.
+Os quatro endpoints existiam desde a Sprint 04 e `routes.jsx` tinha só login, cadastro e as
+três telas internas — ou seja, o fluxo de confirmação de e-mail nunca teve interface.
+
+Entrou por decisão explícita do desenvolvedor, com o mesmo critério das ampliações da
+Sprint 14: sem isso, o item "cadastro → confirmação de e-mail" da Sprint 18 não teria como
+ser exercitado, e "recuperação de senha" não existiria de fato para o usuário final.
+
+**Detalhes que valem registro:**
+
+- **`VerifyEmail` tem uma trava contra o `<StrictMode>`.** O efeito roda duas vezes em
+  desenvolvimento; como o backend consome o token na primeira chamada, a segunda responderia
+  "token inválido ou expirado" e a tela mostraria erro num fluxo que deu certo. Mesma classe
+  de problema que o *single-flight* do refresh resolveu na Sprint 09.
+- **`ResetPassword` confirma na própria tela, não com `toast`.** O `<Toaster>` do sonner é
+  montado dentro do `AppShell`, que só envolve rotas autenticadas — um toast disparado de uma
+  tela pública não teria onde aparecer.
+- **`confirmPassword` só existe no cliente.** Não é enviado ao backend; existe porque quem
+  erra a nova senha sem perceber fica trancado fora da conta, e o caminho de volta é
+  justamente este fluxo.
+- **A confirmação do "esqueci minha senha" é deliberadamente vaga e igual nos dois casos**
+  ("se existir uma conta com esse endereço..."), para não desfazer na apresentação o que o
+  backend protege.
+
+---
+
+#### Cookie de refresh: `sameSite` volta para `lax`
+
+**Revisa a decisão da Sprint 12**, que usava `none` + `secure` em produção.
+
+Na época a premissa era frontend em `*.vercel.app` e API em `*.up.railway.app` — sites
+diferentes para o navegador, onde `lax` não enviaria o cookie e a sessão morreria a cada
+reload. Com o domínio próprio, os dois passaram a ser `app.renzodev.com.br` e
+`api.renzodev.com.br`.
+
+**`sameSite=lax` funciona porque `app.renzodev.com.br` e `api.renzodev.com.br` compartilham
+o mesmo domínio registrável (mesmo eTLD+1).** Se o domínio de produção mudar no futuro —
+frontend ou backend saindo desse domínio —, esse valor precisa ser revisitado. **Não é
+configurável por variável de ambiente hoje** porque seria complexidade antecipada para um
+cenário que não existe.
+
+**O que se ganha:** volta a proteção CSRF implícita do `POST /auth/refresh` que a Sprint 12
+registrou ter aberto mão, e o cookie deixa de ser cookie de terceiros — que Safari (ITP) e
+Brave bloqueiam por padrão, o que faria a sessão morrer no reload **sem nenhum erro visível**.
+
+**Não dispensa CORS.** *Same-site* compara o domínio registrável e decide se o navegador
+**anexa** o cookie; *same-origin* compara esquema + host + porta e decide se o navegador
+**entrega a resposta** ao JS. `app.` e `api.` são o mesmo site e origens diferentes, então
+`cors({ credentials: true })` em `app.js` e `credentials: 'include'` em `lib/api.js`
+continuam necessários.
+
+`secure` continua variando por ambiente — não há https em localhost. `clearCookie` já
+reaproveitava a mesma constante, então não houve risco de os dois divergirem.
+
+---
+
+#### Logs de requisição em JSON
+
+Fecha o gatilho registrado nas Sprints 03 e 15: o formato só seria decidido quando existisse
+**destino real de agregação**, e agora existe — o log explorer do Render, que recebe o stdout
+do serviço e permite filtrar sobre ele.
+
+**A justificativa não depende da plataforma, e é bom que não dependa:** o motivo que sustenta
+o formato é a consistência com o `securityLog.js`, que já emitia JSON desde a Sprint 12. Uma
+linha JSON é indexável por qualquer coletor; o contrário — texto livre — exigiria parser
+próprio em qualquer destino. Quanto tempo o Render guarda esses logs e o que ele consegue
+filtrar é coisa a **conferir no painel**, não a presumir.
+
+`requestLogger` emite `{ type: 'request', timestamp, method, url, status, durationMs }`.
+**Os nomes seguem o padrão que `securityLog.js` já estabeleceu** (`type` como discriminador,
+`timestamp` em ISO): um padrão só, não duas convenções JSON convivendo no mesmo stdout.
+`url` continua sendo `originalUrl`, como no formato de texto.
+
+**Trade-off aceito:** JSON em todos os ambientes, inclusive desenvolvimento, é menos legível
+no terminal. Dois formatos por ambiente significaria depurar em produção um formato que
+nunca se leu. As duas exclusões continuam: `NODE_ENV=test` e `/health`.
+
+---
+
+#### Monitoramento: plataforma + uptime externo, sem dependência nova
+
+Fecha a pendência "Estratégia de monitoramento/observabilidade". Logs e métricas do Render e da
+Vercel, mais **UptimeRobot free batendo em `GET /health` a cada 5 min** — exatamente o
+consumidor que a Sprint 15 previu ao excluir essa rota do logger.
+
+**O monitor deixou de ser opcional, e por dois motivos que não existiam antes:**
+
+- **Ele impede o Supabase de pausar.** Um projeto free é pausado depois de ~7 dias com pouca
+  atividade de banco. `/health` executa `SELECT 1`, então a checagem conta como atividade.
+  Visitar o painel não conta.
+- **Ele mantém o Render acordado**, eliminando o cold start de 30–60 s. O intervalo de 5 min é
+  fixo no plano free do UptimeRobot, e é menor que os 15 min de inatividade que fazem o serviço
+  dormir.
+
+**Custo disso, com gatilho de revisão:** um serviço acordado o mês inteiro consome ~730 h das
+**750 h/mês** gratuitas. A cota é **da conta, não do serviço**. Se um segundo serviço free for
+hospedado na mesma conta do Render, a cota passa a ser dividida e o FinControl volta a dormir
+quando ela acabar — revisitar esta decisão nesse momento. Vale conferir a projeção de horas na
+página de uso do Render nos primeiros dias.
+
+**Sentry foi avaliado e ficou fora:** duas dependências novas (`@sentry/node` e
+`@sentry/react`) e configuração de filtragem de dados sensíveis, que aqui não é detalhe dado
+o rigor da seção "Logs" de `06-seguranca.md`. Revisitar se aparecer erro de produção que os
+logs não expliquem.
+
+---
+
+#### CI/CD: CD nativo das plataformas, Actions só para CI
+
+Fecha a pendência "CI/CD". Render e Vercel publicam sozinhas a cada push na `main` — isso
+já é o CD, sem pipeline para manter e **sem token de deploy guardado como secret no GitHub**.
+O `.github/workflows/ci.yml` roda lint e os 27 testes em cada PR.
+
+**A `main` não tem branch protection** (decisão desta sprint: repositório privado, um único
+desenvolvedor). O CI é informativo, não um portão — a regra "merge via PR" da Sprint 00 segue
+sendo disciplina, não imposição do GitHub. **Compensação no Render:** se o painel oferecer
+*auto-deploy* condicionado a *"After CI checks pass"*, usar essa opção; é o que impede um
+commit vermelho na `main` de virar deploy, que é justamente o que a branch protection faria.
+
+**O Postgres do CI é `postgres:16`**, mesma major do ambiente de desenvolvimento (16.15). Os
+testes são de integração contra um banco real, então a versão importa: `NUMERIC`,
+`TRUNCATE ... CASCADE` e os CHECK constraints precisam se comportar como em dev e produção.
+O service container é provisionado com **`POSTGRES_DB=fincontrol_test`** — não é cosmético:
+`tests/helpers/db.js` recusa rodar se o nome do banco não terminar em `_test`.
+
+O job aplica as migrations (`npm run test:db`) antes da suíte; sem isso os 27 testes
+falhariam por falta de schema, não por erro real. E o `npm ci` dispara o `postinstall`, sem o
+qual o Prisma Client não existiria no runner.
+
+**`.env.test` é escrito pelo workflow**, com valores descartáveis — o banco é efêmero e o
+segredo é de teste, então **nenhum GitHub Secret é necessário**.
+
+**Minutos do Actions, a monitorar:** o repositório é privado hoje, onde vale o teto de
+**2.000 min/mês** do plano gratuito. Uma execução leva ~3–4 min, o que dá margem para ~500
+por mês — folgado para o volume atual, mas vale revisitar se a frequência de commits subir
+muito. O `concurrency` com `cancel-in-progress` já evita gastar minutos com execuções
+superadas. **Quando o repositório virar público** (o projeto é de portfólio, e a Sprint 17 é
+a documentação pública), os minutos passam a ser ilimitados e esse teto deixa de existir.
+
+**Sem filtro de `paths`** para pular o job do lado não alterado. Um job que não roda aparece
+como pendente, e um PR de frontend ficaria sem sinal nenhum do backend — sem branch protection
+isso não trava nada, mas torna o resultado do CI ambíguo justamente onde ele deveria ser a
+única evidência. Se a `main` ganhar proteção no futuro, o filtro passa a travar o PR de vez, e
+aí a decisão vira obrigatória em vez de preferível.
+
+---
+
+#### Seed idempotente
+
+`prisma/seed.js` sai sem fazer nada se já existirem categorias. `Category` não tem unique
+constraint em `(name, type)`, então um segundo disparo duplicaria as dezesseis categorias
+globais — e, diferente de um erro, isso não avisa: aparece como opção repetida no select do
+modal.
+
+**Importa porque o seed é disparado à mão em produção.** Ele ficou deliberadamente **fora do
+pipeline** justamente para não rodar a cada publicação; a contrapartida é que disparo manual
+se repete por engano.
+
+**Onde rodar mudou: o plano free do Render não tem shell nem one-off jobs.** O seed passou a ser
+disparado **da máquina local**, apontando para o Supabase — e chamando o `seed.js` direto pelo
+Node, nunca por `npx prisma db seed`:
+
+```bash
+# a partir de backend/
+env -u DATABASE_URL node --env-file=.env.production.local prisma/seed.js
+```
+
+**Por que assim, e não do jeito mais curto.** Semear o banco errado é um erro silencioso, então
+as três fontes possíveis de `DATABASE_URL` foram verificadas uma a uma:
+
+- **Variável exportada no terminal — este é o risco real.** A documentação do Node diz que, se a
+  variável existe no ambiente **e** no arquivo, *"the value from the environment takes
+  precedence"*. Um `export DATABASE_URL=...` esquecido venceria o `--env-file` **em silêncio**.
+  O `env -u DATABASE_URL` remove a variável antes de o Node iniciar; é ele a garantia, não a
+  confiança em como o terminal está.
+- **`backend/.env` (desenvolvimento) via `dotenv`: não acontece.** `seed.js` não importa
+  `dotenv`. Quem importa é o `prisma.config.ts`, e ele só é carregado pelo **CLI do Prisma**.
+  **É exatamente por isso que não se usa `npx prisma db seed`** — esse caminho colocaria o `.env`
+  de dev na cadeia de resolução.
+- **`.env` lido pelo Prisma Client: não acontece.** Verificado na sprint: carregar e instanciar
+  `src/generated/prisma/client.ts` com `DATABASE_URL` indefinida deixa a variável indefinida.
+
+Duas proteções a mais: se o arquivo não existir (nome digitado errado), **o Node aborta** em vez
+de seguir sem a variável — falha fechada, diferente do `dotenv`, que ignora arquivo ausente sem
+avisar; e a conferência do alvo antes de escrever qualquer coisa imprime só o host, sem a senha:
+
+```bash
+env -u DATABASE_URL node --env-file=.env.production.local \
+  -e "console.log(new URL(process.env.DATABASE_URL).host)"
+```
+
+**`.env.production.local` está no `.gitignore`** — acrescentado nesta sprint, em commit isolado
+**antes** de o arquivo existir, e conferido com `git check-ignore`. A ordem importa: criar
+primeiro e ignorar depois é como uma credencial entra no histórico do git. O arquivo é apagado
+depois do uso e recriado quando preciso (o outro uso previsto é um `prisma migrate resolve`).
+
+---
+
+#### Rewrite SPA na Vercel
+
+`frontend/vercel.json` manda tudo para `/index.html`. Sem isso, `createBrowserRouter` usa
+caminhos reais (`/contas`, `/movimentacoes`) e acessar um deles direto — ou dar F5 — devolve
+404 da Vercel, porque não existe arquivo naquele caminho.
+
+O padrão é `/(.*)`, sem exceção para `assets/`: a Vercel aplica `rewrites` **depois** da
+checagem de filesystem, então os arquivos estáticos já são servidos antes de a regra valer.
+
+---
+
+#### `TRUST_PROXY_HOPS` no Render: 1, mas verificado
+
+O valor continua `1`, e continua sendo um **número de saltos**, nunca `true`. A diferença é que
+a documentação do Render **não crava** quantos proxies existem à frente da aplicação, e há
+relatos conflitantes (staff dizendo que a borda reescreve o primeiro IP; relato mais recente
+dizendo que ela só acrescenta). Começar em `1` é a escolha assimétrica correta:
+
+- **Baixo demais:** usuários diferentes caem no mesmo contador. Erro de precisão.
+- **Alto demais:** o cliente forja `X-Forwarded-For` e escapa do limitador. Erro de segurança.
+
+**Verificação empírica, usando o próprio limitador como sonda** (não exige código novo):
+
+1. **Anti-forja:** repetir `POST /auth/register` via `curl` com um `X-Forwarded-For` diferente a
+   cada chamada. Tem que tomar 429 na 6ª. Se não tomar, o valor está alto demais.
+2. **Agrupamento:** estourar o limite pelo Wi-Fi e tentar pelo 4G. Não pode estar bloqueado. Se
+   estiver, o valor está baixo demais e todos aparecem com o IP do proxy.
+
+**O DNS não acrescenta salto nenhum hoje:** `renzodev.com.br` é servido pelo DNS padrão do
+Registro.br (`a.auto.dns.br` / `b.auto.dns.br`), que só resolve nomes. **Não há proxy da
+Cloudflare no caminho**, logo não existe "nuvem cinza/laranja" para configurar e a cadeia medida
+pelos testes acima é só a do Render. **Gatilho de revisão:** migrar o DNS para a Cloudflare com o
+proxy ligado acrescenta um salto — refazer os dois testes antes de mexer no valor.
+
+---
+
+#### Roteiro de teste de produção
+
+Executado uma vez, no domínio próprio, depois que todos os painéis estiverem configurados.
+
+1. Cadastro → o e-mail chega com link → `/verificar-email` confirma.
+2. "Esqueci a senha" → link → `/redefinir-senha` → login com a senha nova.
+3. Login → F5 mantém a sessão. **Repetir no Safari**: é o navegador que, com ITP, derrubaria a
+   sessão sem erro visível se o cookie fosse tratado como de terceiros — é este passo que valida
+   de fato a decisão do `sameSite=lax`.
+4. Criar conta bancária → receita → despesa → transferência → movimentação futura.
+5. Conferir saldo, resultado do período e "próximas movimentações" no dashboard.
+6. Filtros e paginação no histórico; editar e excluir.
+7. Acessar `/contas` direto na barra de endereço e dar F5 — valida o rewrite SPA do `vercel.json`.
+8. Conferir nos logs do Render que as linhas saem em JSON e que `/health` **não** aparece.
+9. Derrubar o serviço (Render → *Suspend*, depois *Resume*) e confirmar que o UptimeRobot
+   **alerta de verdade** no canal configurado. **A queda precisa durar mais que um ciclo de 5
+   min**: uma queda de um minuto pode passar entre duas checagens e não gerar alerta nenhum —
+   o que pareceria "monitor funcionando" sendo o contrário.
+
+---
+
+#### Limitações registradas
+
+- **Preview deployments da Vercel não conseguem chamar a API.** `app.js` aceita uma origem
+  só (`FRONTEND_URL`), e cada preview tem URL `*.vercel.app` própria. É a opção segura —
+  uma lista de origens ou regex abriria a API para qualquer subdomínio da Vercel.
+- **Rate limiting com store em memória** zera a cada deploy e não é compartilhado entre
+  réplicas. Com o monitor de 5 min mantendo o serviço acordado, ele deixa de zerar por
+  *spin-down* — o que importava porque `register`, `password-reset` e `token` têm janela de
+  1 hora e o serviço dormia depois de 15 min de silêncio. Continua zerando a cada deploy e nos
+  *restarts* não programados que o plano free do Render admite acontecer a qualquer momento.
+- **O Supabase free não tem backup automático** (a documentação deles reserva o backup diário
+  aos planos pagos e recomenda export manual). Substitui a verificação de backup que a Railway
+  exigiria: fazer `supabase db dump` / `pg_dump` periódico pelo session pooler e guardar fora da
+  plataforma. Enquanto isso não existir, **o banco de produção não tem cópia**.
+- **O projeto Supabase é pausado após ~7 dias de baixa atividade.** Hoje isso é evitado pelo
+  monitor; se o monitor for desligado, a pausa volta a ser possível — e a restauração é manual,
+  pelo painel.
+- **A impressão digital de e-mail dos logs deriva de `JWT_ACCESS_SECRET`.** O segredo de
+  produção é novo, então a correlação não atravessa dev↔produção — comportamento correto,
+  mas vale saber ao comparar logs dos dois ambientes.
+
+---
+
+**Onde é aplicado:** `.gitignore`, `backend/package.json`, `backend/prisma.config.ts`,
+`backend/prisma/seed.js`, `backend/src/config/env.js`, `backend/src/utils/mailer.js`,
+`backend/src/services/auth.service.js`, `backend/src/controllers/auth.controller.js`,
+`backend/src/middlewares/requestLogger.js`, `backend/.env.example`,
+`backend/bruno/environments/Production.bru` (novo); `frontend/package.json`,
+`frontend/vercel.json` (novo), `frontend/src/routes.jsx`, `frontend/src/pages/Login.jsx`,
+`frontend/src/pages/VerifyEmail.jsx` (novo), `frontend/src/pages/ForgotPassword.jsx` (novo),
+`frontend/src/pages/ResetPassword.jsx` (novo), `frontend/src/lib/authSchemas.js` (novo);
+`.github/workflows/ci.yml` (novo); `README.md`.
+**Sem migration** — nenhuma mudança em `schema.prisma`. **Suíte da Sprint 13 continua 27/27.**
+
 ## Decisões pendentes
 
 Estas ainda não foram tomadas — devem ser avaliadas conforme o objetivo do projeto e o que o desenvolvedor quer aprender, não por preferência pessoal ou "melhor prática" genérica. Serão discutidas na sprint técnica correspondente.
 
 - ~~Estratégia de cache.~~ **Resolvida na Sprint 15:** nenhuma camada de cache. A duplicação real foi removida por construção; ver o gatilho de revisão na seção da Sprint 15.
-- Provedor de serviço de e-mail.
-- Provedor de deploy / hospedagem.
-- CI/CD.
-- Estratégia de monitoramento/observabilidade.
+- ~~Provedor de serviço de e-mail.~~ **Resolvida na Sprint 16:** Resend, via `fetch` nativo.
+- ~~Provedor de deploy / hospedagem.~~ **Resolvida na Sprint 16:** Vercel (frontend) + Render (backend) + Supabase (Postgres), sob `renzodev.com.br`. A Railway foi a primeira escolha e caiu por não ter mais tier gratuito.
+- ~~CI/CD.~~ **Resolvida na Sprint 16:** CD nativo das plataformas; GitHub Actions só para CI em PR.
+- ~~Estratégia de monitoramento/observabilidade.~~ **Resolvida na Sprint 16:** logs e métricas da plataforma, uptime externo em `/health`, logs de requisição em JSON. Sentry avaliado e adiado.
 - Política de exclusão/anonimização de dados (LGPD, se relevante).
 
 ## Regra geral para novas decisões

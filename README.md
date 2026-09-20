@@ -26,7 +26,7 @@ um database criados para o projeto (ver `docs/05-decisoes-tecnicas.md`).
 ```bash
 cd backend
 npm install
-cp .env.example .env   # depois ajuste DATABASE_URL, JWT_SECRET
+cp .env.example .env   # depois ajuste DATABASE_URL e JWT_ACCESS_SECRET
 npm run dev             # http://localhost:3000
 ```
 
@@ -39,9 +39,13 @@ cp .env.example .env
 npm run dev              # abre a URL local do Vite
 ```
 
-Ainda não há schema do banco (Sprint 02) nem rotas da API (Sprint 03) — por
-enquanto o backend só sobe o servidor Express e o frontend só renderiza uma
-tela placeholder.
+Depois de instalar, aplique as migrations e o seed de categorias:
+
+```bash
+cd backend
+npx prisma migrate deploy
+npx prisma db seed     # idempotente: não faz nada se já houver categorias
+```
 
 ## Testes
 
@@ -69,6 +73,51 @@ npm run test:db
 npm test
 ```
 
+
+## Deploy
+
+| | Onde | Root directory |
+|---|---|---|
+| Frontend | Vercel — `app.renzodev.com.br` | `frontend/` |
+| Backend | Render — `api.renzodev.com.br` | `backend/` |
+| Postgres | Supabase (*session pooler*) | — |
+
+O root directory é configuração de painel em cada plataforma, não de código.
+
+**Publicação:** automática a cada push na `main` (CD nativo das duas plataformas).
+O GitHub Actions (`.github/workflows/ci.yml`) roda lint e a suíte em cada PR, mas
+não publica — nenhum token de deploy vive como secret no repositório.
+
+**Migrations:** `npx prisma migrate deploy` dentro do *build command* do Render
+(`npm ci && npx prisma migrate deploy`) — o plano free não tem pre-deploy command.
+Build que falha cancela o deploy e mantém a versão anterior no ar. Nunca
+`migrate dev` em produção. **Toda migration precisa ser compatível com o código
+anterior**: o Render reverte o código, não o banco.
+
+**Seed de categorias:** rodado **à mão, uma vez**, da máquina local — o plano free
+do Render não tem shell:
+
+```bash
+# a partir de backend/, com .env.production.local (ignorado pelo git)
+env -u DATABASE_URL node --env-file=.env.production.local prisma/seed.js
+```
+
+O `env -u` existe para uma `DATABASE_URL` já exportada no terminal não vencer o
+arquivo em silêncio. Fora do pipeline de propósito — ver
+`docs/05-decisoes-tecnicas.md`, Sprint 16.
+
+**Banco:** usar sempre a string do *session pooler* do Supabase. A *direct
+connection* resolve só para IPv6 e o Render não tem saída IPv6.
+
+**Variáveis de produção:** ver `backend/.env.example`. Duas merecem atenção —
+`TRUST_PROXY_HOPS=1` (é `0` em desenvolvimento; errado, o rate limiting por IP
+vira um contador global) e `RESEND_API_KEY`/`MAIL_FROM`, sem as quais o boot é
+recusado em produção.
+
+**Monitoramento:** logs e métricas das plataformas, mais UptimeRobot batendo em
+`GET /health` a cada 5 min. O monitor não é opcional: ele impede o projeto do
+Supabase de ser pausado por inatividade e mantém o serviço do Render acordado
+(~730 h das 750 h grátis por mês — cota **da conta**, não do serviço).
 
 ## Convenções
 
