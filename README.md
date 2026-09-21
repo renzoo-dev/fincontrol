@@ -110,9 +110,12 @@ arquivo em silêncio. Fora do pipeline de propósito — ver
 connection* resolve só para IPv6 e o Render não tem saída IPv6.
 
 **Variáveis de produção:** ver `backend/.env.example`. Duas merecem atenção —
-`TRUST_PROXY_HOPS=1` (é `0` em desenvolvimento; errado, o rate limiting por IP
-vira um contador global) e `RESEND_API_KEY`/`MAIL_FROM`, sem as quais o boot é
-recusado em produção.
+`TRUST_PROXY_HOPS=3` no Render (o `.env.example` mostra `0`, que é o valor de
+desenvolvimento; deixar o de dev em produção faz o rate limiting por IP virar um
+contador global) e `RESEND_API_KEY`/`MAIL_FROM`, sem as quais o boot é recusado
+em produção. O `3` foi **medido**, não presumido, e é específico da topologia do
+Render — em outra hospedagem precisa ser remedido. Método e resultado em
+`docs/05-decisoes-tecnicas.md`, Sprint 16.
 
 **Monitoramento:** logs e métricas das plataformas, mais UptimeRobot batendo em
 `GET /health` a cada 5 min. O monitor não é opcional: ele impede o projeto do

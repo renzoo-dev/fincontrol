@@ -2063,28 +2063,77 @@ checagem de filesystem, então os arquivos estáticos já são servidos antes de
 
 ---
 
-#### `TRUST_PROXY_HOPS` no Render: 1, mas verificado
+#### `TRUST_PROXY_HOPS` no Render: 3, medido
 
-O valor continua `1`, e continua sendo um **número de saltos**, nunca `true`. A diferença é que
-a documentação do Render **não crava** quantos proxies existem à frente da aplicação, e há
-relatos conflitantes (staff dizendo que a borda reescreve o primeiro IP; relato mais recente
-dizendo que ela só acrescenta). Começar em `1` é a escolha assimétrica correta:
+**Valor final: `3`.** Não `1` (o palpite inicial — "só o proxy do Render") e nem `2` (a hipótese
+seguinte, depois que `req.ip` apareceu como `10.x.x.x`). Continua sendo um **número de saltos**,
+nunca `true`.
+
+A escolha errada é assimétrica, e é isso que proíbe fechar o número por tentativa e erro:
 
 - **Baixo demais:** usuários diferentes caem no mesmo contador. Erro de precisão.
 - **Alto demais:** o cliente forja `X-Forwarded-For` e escapa do limitador. Erro de segurança.
 
-**Verificação empírica, usando o próprio limitador como sonda** (não exige código novo):
+**Topologia real, medida — não deduzida da documentação:**
+
+```
+cliente → Cloudflare (borda) → balanceador interno do Render → sidecar (loopback ::1) → app Node
+```
+
+São **3 saltos** entre o cliente real e o processo Node. O terceiro é o que nenhum diagrama
+prevê: o sidecar entrega a requisição pelo **loopback**, então `req.socket.remoteAddress` é `::1`
+e não um endereço de rede. Era o salto invisível que fazia a conta fechar em 2 e continuar errada.
+
+**Por que a sonda pelo limitador não bastou.** Os dois testes abaixo continuam válidos, e foram
+eles que provaram que `1` estava errado — mas eles respondem "errado, e para que lado", nunca
+"qual é o certo":
 
 1. **Anti-forja:** repetir `POST /auth/register` via `curl` com um `X-Forwarded-For` diferente a
    cada chamada. Tem que tomar 429 na 6ª. Se não tomar, o valor está alto demais.
 2. **Agrupamento:** estourar o limite pelo Wi-Fi e tentar pelo 4G. Não pode estar bloqueado. Se
    estiver, o valor está baixo demais e todos aparecem com o IP do proxy.
 
-**O DNS não acrescenta salto nenhum hoje:** `renzodev.com.br` é servido pelo DNS padrão do
-Registro.br (`a.auto.dns.br` / `b.auto.dns.br`), que só resolve nomes. **Não há proxy da
-Cloudflare no caminho**, logo não existe "nuvem cinza/laranja" para configurar e a cadeia medida
-pelos testes acima é só a do Render. **Gatilho de revisão:** migrar o DNS para a Cloudflare com o
-proxy ligado acrescenta um salto — refazer os dois testes antes de mexer no valor.
+Com o valor errado e sem saber o certo, a única saída seria incrementar até parar de doer — e o
+caminho passa justamente pelo lado inseguro do erro. Por isso a cadeia foi **medida**.
+
+**Como foi medido:** uma rota de debug temporária, `GET /debug-proxy`, sem autenticação,
+devolvendo o `x-forwarded-for` cru, o `req.ip` já calculado, o `req.ips` e o
+`req.socket.remoteAddress`. Com os componentes crus dá para refazer à mão a conta que o
+`proxy-addr` faz por dentro, em vez de confiar no `ip` pronto:
+
+```
+addrs  = [socket.remoteAddress, ...xForwardedFor.reverso()]
+req.ip = addrs[TRUST_PROXY_HOPS]
+```
+
+Daí a regra que fechou o número: **sem `X-Forwarded-For` enviado pelo cliente, o valor correto é
+o número de IPs da cadeia.** A rota viveu um ciclo de deploy e saiu por `git revert` (commits
+`18d2b3c` e `b3875d4`) — não podia ficar, porque expõe sem autenticação o IP do chamador e os
+endereços internos da infraestrutura.
+
+**Armadilha da medição:** o Render **acrescenta** ao `X-Forwarded-For` que o cliente mandar, em
+vez de substituir. Medir com `curl -H "X-Forwarded-For: ..."` infla a cadeia em uma entrada e faz
+contar um salto a mais — o erro do lado inseguro, de novo.
+
+**Os dois testes finais, já com `3` aplicado:**
+
+1. **Sem `X-Forwarded-For` forjado:** `req.ip` devolveu o IP real do cliente — nem o `10.x.x.x`
+   interno, nem o `::1` do sidecar.
+2. **Com um IP forjado acrescentado à cadeia:** o `req.ip` calculado **continuou sendo o real**.
+   É a prova de resistência a forja: o valor é alto o bastante para atravessar a infraestrutura e
+   baixo o bastante para não engolir o que o cliente inventa.
+
+**Correção do que estava registrado aqui antes.** A versão anterior desta seção afirmava que
+"não há proxy da Cloudflare no caminho". A parte sobre o **nosso** DNS continua certa —
+`renzodev.com.br` é servido pelo DNS padrão do Registro.br (`a.auto.dns.br` / `b.auto.dns.br`),
+que só resolve nomes, e não existe "nuvem cinza/laranja" nossa para configurar. O erro estava na
+conclusão: a borda do **próprio Render** é Cloudflare, independente de onde o nosso DNS esteja.
+Não configurar a Cloudflare não é o mesmo que não ter Cloudflare na frente — e foi essa confusão
+que sustentou o `1`.
+
+**Gatilho de revisão:** o `3` é específico desta topologia, não uma propriedade do projeto.
+Trocar de plataforma de hospedagem, ou pôr uma Cloudflare nossa (proxy ligado) na frente,
+**exige remedir** — pelo mesmo método, antes de aplicar o número.
 
 ---
 

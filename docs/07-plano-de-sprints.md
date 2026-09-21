@@ -452,7 +452,8 @@ Publicar o MVP.
       **Session pooler** (a *Direct connection* é IPv6, e o Render não tem saída IPv6).
 - [ ] Render: Web Service free, root directory `backend`; build
       `npm ci && npx prisma migrate deploy` (o plano free não tem pre-deploy command);
-      start `npm start`; health check `/health`; variáveis (com `TRUST_PROXY_HOPS=1`);
+      start `npm start`; health check `/health`; variáveis (com `TRUST_PROXY_HOPS=3` —
+      valor medido, não presumido; ver `05-decisoes-tecnicas.md`);
       auto-deploy "after CI checks pass", se o painel oferecer.
 - [ ] Vercel: root directory `frontend/`; variável `VITE_API_URL`.
 - [ ] Resend: verificar o domínio de envio (SPF + DKIM).
