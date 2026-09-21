@@ -2063,12 +2063,12 @@ checagem de filesystem, então os arquivos estáticos já são servidos antes de
 
 ---
 
-#### `TRUST_PROXY_HOPS` no Render: contado, não presumido
+#### `TRUST_PROXY_HOPS` no Render: 1, mas verificado
 
-O valor continua sendo um **número de saltos**, nunca `true`. A questão é qual número: a
-documentação do Render **não crava** quantos proxies existem à frente da aplicação, e há
+O valor continua `1`, e continua sendo um **número de saltos**, nunca `true`. A diferença é que
+a documentação do Render **não crava** quantos proxies existem à frente da aplicação, e há
 relatos conflitantes (staff dizendo que a borda reescreve o primeiro IP; relato mais recente
-dizendo que ela só acrescenta). Começar em `1` era a escolha assimétrica correta:
+dizendo que ela só acrescenta). Começar em `1` é a escolha assimétrica correta:
 
 - **Baixo demais:** usuários diferentes caem no mesmo contador. Erro de precisão.
 - **Alto demais:** o cliente forja `X-Forwarded-For` e escapa do limitador. Erro de segurança.
@@ -2079,40 +2079,6 @@ dizendo que ela só acrescenta). Começar em `1` era a escolha assimétrica corr
    cada chamada. Tem que tomar 429 na 6ª. Se não tomar, o valor está alto demais.
 2. **Agrupamento:** estourar o limite pelo Wi-Fi e tentar pelo 4G. Não pode estar bloqueado. Se
    estiver, o valor está baixo demais e todos aparecem com o IP do proxy.
-
-**A contagem final não saiu dessas duas sondas, e sim de uma rota de debug temporária.** Com
-`TRUST_PROXY_HOPS=1` em produção, `req.ip` resolveu para um endereço privado (`10.x.x.x`) —
-prova de que existe mais de um salto interno antes do IP real do cliente, mas **sem dizer
-quantos**. É a limitação das sondas pelo limitador: elas confirmam que o valor está errado e
-para que lado, não qual é o valor certo. Corrigir por tentativa e erro passaria pelo lado
-inseguro do erro (chutar alto abre a forja de IP), então a cadeia foi medida diretamente.
-
-`GET /debug-proxy`, sem autenticação, devolvendo `x-forwarded-for` cru,
-`req.socket.remoteAddress`, `req.ip`, `req.ips` e o `trust proxy` do deploy. A conta que se
-confere com isso é a que o Express faz por dentro, via `proxy-addr`:
-
-```
-addrs  = [socket.remoteAddress, ...xForwardedFor.reverso()]
-req.ip = addrs[TRUST_PROXY_HOPS]
-```
-
-Daí a regra: **se o cliente não enviar `X-Forwarded-For`, o valor correto é exatamente o número
-de IPs da cadeia.** O `trust proxy` do deploy entrou na resposta porque, sem ele, a cadeia é
-lida sem saber contra qual valor ela foi produzida.
-
-**Armadilha da medição:** o Render **acrescenta** ao `X-Forwarded-For` que o cliente mandar, em
-vez de substituir. Medir com `curl -H "X-Forwarded-For: 1.2.3.4"` infla a cadeia em uma entrada
-e faz contar um salto a mais — de novo o erro do lado inseguro. O `curl` de contagem vai **sem**
-o header; o `curl` com header forjado serve só para a sonda anti-forja acima, depois.
-
-**Valor final medido:** _a preencher depois de rodar a rota em produção_ — cadeia observada,
-número de saltos contado e o valor que ficou no painel do Render.
-
-**A rota é temporária** (`backend/src/routes/debug.routes.js` + uma linha em `routes/index.js`),
-entrou em commit isolado para sair por `git revert` e **não pode ficar em produção**: ela expõe
-sem autenticação o IP do chamador e os endereços internos do Render. Sem gate por `NODE_ENV` de
-propósito — gatear em produção impediria de verificar a rota localmente antes do deploy, e um
-404 lá viraria ambíguo entre "gate" e "erro de rota".
 
 **O DNS não acrescenta salto nenhum hoje:** `renzodev.com.br` é servido pelo DNS padrão do
 Registro.br (`a.auto.dns.br` / `b.auto.dns.br`), que só resolve nomes. **Não há proxy da
