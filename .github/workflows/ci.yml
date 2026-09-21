@@ -29,6 +29,24 @@ jobs:
     name: Backend (lint + testes)
     runs-on: ubuntu-latest
 
+    # DATABASE_URL precisa estar no AMBIENTE do job, não só dentro do .env.test.
+    #
+    # O `npm ci` dispara o postinstall (`prisma generate`), e o CLI do Prisma
+    # carrega o prisma.config.ts, que avalia env('DATABASE_URL') no momento do
+    # carregamento — sem a variável, ele nem chega a gerar o client.
+    #
+    # Escrever o .env.test antes do `npm ci` NÃO bastaria: o `dotenv/config`
+    # importado no prisma.config.ts lê `.env`, não `.env.test`, e `.env` não
+    # existe no runner. Na máquina do desenvolvedor existe, e é exatamente por
+    # isso que este defeito só apareceu aqui.
+    #
+    # Esta é a única definição da URL: o passo "Preparar .env.test" abaixo
+    # escreve o arquivo a partir dela, para não existirem duas cópias que
+    # podem divergir. A suíte roda com --env-file=.env.test, mas variável de
+    # ambiente vence arquivo no Node — e aqui as duas têm o mesmo valor.
+    env:
+      DATABASE_URL: postgresql://fincontrol:fincontrol@localhost:5432/fincontrol_test?schema=public
+
     defaults:
       run:
         working-directory: backend
@@ -64,20 +82,19 @@ jobs:
           cache: npm
           cache-dependency-path: backend/package-lock.json
 
-      # Dispara o postinstall (`prisma generate`). O client gerado é ignorado
-      # pelo git (src/generated/prisma/), então sem este passo nenhum require
-      # de lib/prisma.js resolveria.
-      - name: Instalar dependências
-        run: npm ci
-
-      # A suíte roda com `node --env-file=.env.test`, e esse arquivo é ignorado
-      # pelo git. Os valores abaixo são descartáveis de propósito: o banco é
-      # efêmero e o segredo é de teste, então nenhum GitHub Secret é necessário.
+      # Antes do `npm ci`: a suíte e o `test:db` rodam com
+      # `node --env-file=.env.test`, e esse arquivo é ignorado pelo git. Os
+      # valores são descartáveis de propósito — o banco é efêmero e o segredo é
+      # de teste, então nenhum GitHub Secret é necessário.
+      #
+      # O heredoc NÃO está entre aspas, de propósito: ${DATABASE_URL} é
+      # expandido a partir do `env:` do job (ver comentário lá em cima). As
+      # outras linhas não têm $, então nada mais é expandido.
       - name: Preparar .env.test
         run: |
-          cat > .env.test <<'EOF'
+          cat > .env.test <<EOF
           NODE_ENV=test
-          DATABASE_URL=postgresql://fincontrol:fincontrol@localhost:5432/fincontrol_test?schema=public
+          DATABASE_URL=${DATABASE_URL}
           JWT_ACCESS_SECRET=ci-secret-descartavel-com-mais-de-32-caracteres
           JWT_ACCESS_EXPIRES_IN=15m
           JWT_REFRESH_EXPIRES_IN=7d
@@ -85,6 +102,12 @@ jobs:
           APP_TIMEZONE=America/Sao_Paulo
           TRUST_PROXY_HOPS=0
           EOF
+
+      # Dispara o postinstall (`prisma generate`). O client gerado é ignorado
+      # pelo git (src/generated/prisma/), então sem este passo nenhum require
+      # de lib/prisma.js resolveria.
+      - name: Instalar dependências
+        run: npm ci
 
       # Equivalente ao `npm run test:db` da documentação: aplica as migrations
       # no banco efêmero. Sem isto os 27 testes falhariam por falta de schema,

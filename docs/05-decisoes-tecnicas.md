@@ -1972,6 +1972,20 @@ qual o Prisma Client não existiria no runner.
 **`.env.test` é escrito pelo workflow**, com valores descartáveis — o banco é efêmero e o
 segredo é de teste, então **nenhum GitHub Secret é necessário**.
 
+**Defeito corrigido na primeira execução do CI: `DATABASE_URL` precisa estar no *ambiente* do
+job.** O `npm ci` dispara o `postinstall` (`prisma generate`), o CLI carrega o
+`prisma.config.ts` e esse arquivo avalia `env('DATABASE_URL')` na hora — sem a variável, falha
+com `PrismaConfigEnvError` antes de gerar o client. **Escrever o `.env.test` antes do `npm ci`
+não resolve**, e isso é a parte contraintuitiva: o `dotenv/config` importado no
+`prisma.config.ts` lê **`.env`**, não `.env.test`, e `.env` não existe no runner. A correção é
+um bloco `env:` no job, do qual o `.env.test` passa a ser escrito — uma definição só, para as
+duas não divergirem.
+
+**Por que só apareceu no CI:** na máquina do desenvolvedor sempre existe um `backend/.env`, e o
+`dotenv` o encontra. O runner é o primeiro ambiente sem esse arquivo — a mesma classe dos quatro
+defeitos de produção registrados acima, e pelo mesmo motivo: *ausência* de arquivo não é testada
+por quem sempre o tem.
+
 **Minutos do Actions, a monitorar:** o repositório é privado hoje, onde vale o teto de
 **2.000 min/mês** do plano gratuito. Uma execução leva ~3–4 min, o que dá margem para ~500
 por mês — folgado para o volume atual, mas vale revisitar se a frequência de commits subir
