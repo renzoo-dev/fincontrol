@@ -457,8 +457,9 @@ Publicar o MVP.
       auto-deploy "after CI checks pass", se o painel oferecer.
 - [ ] Vercel: root directory `frontend/`; variável `VITE_API_URL`.
 - [ ] Resend: verificar o domínio de envio (SPF + DKIM).
-- [ ] DNS, no painel do Registro.br: `app.renzodev.com.br` → Vercel,
-      `api.renzodev.com.br` → Render. Nenhum dos dois existe hoje.
+- [x] DNS: `fincontrol.rossosoftware.com` → Vercel,
+      `fincontrol-api.rossosoftware.com` → Render. (O plano original era
+      `app.`/`api.renzodev.com.br`; ver a atualização em `05-decisoes-tecnicas.md`.)
 - [ ] Commitar o `.gitignore` **antes** de criar `backend/.env.production.local`; então rodar o
       seed de categorias **uma vez**, da máquina local (comando em `05-decisoes-tecnicas.md`).
 - [ ] UptimeRobot free (5 min) apontando para `https://api.renzodev.com.br/health`.

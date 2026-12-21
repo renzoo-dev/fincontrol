@@ -1881,6 +1881,14 @@ frontend ou backend saindo desse domínio —, esse valor precisa ser revisitado
 configurável por variável de ambiente hoje** porque seria complexidade antecipada para um
 cenário que não existe.
 
+**Atualização pós-Sprint 16: troca de domínio.** Frontend e backend saíram de
+`renzodev.com.br` para `rossosoftware.com` — o frontend em `fincontrol.rossosoftware.com` e o
+backend em `fincontrol-api.rossosoftware.com`. Os dois mudaram **juntos, de propósito**: é
+exatamente o cenário descrito acima, e mover só um quebraria o `lax`. Como continuam
+compartilhando o eTLD+1 (agora `rossosoftware.com`), a premissa desta decisão se mantém e o
+código não precisou mudar. Verificado ponta a ponta em produção: cadastro, login e refresh.
+As menções a `app.`/`api.renzodev.com.br` nesta seção ficam como registro do momento da decisão.
+
 **O que se ganha:** volta a proteção CSRF implícita do `POST /auth/refresh` que a Sprint 12
 registrou ter aberto mão, e o cookie deixa de ser cookie de terceiros — que Safari (ITP) e
 Brave bloqueiam por padrão, o que faria a sessão morrer no reload **sem nenhum erro visível**.
