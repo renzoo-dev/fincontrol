@@ -462,7 +462,7 @@ Publicar o MVP.
       `app.`/`api.renzodev.com.br`; ver a atualização em `05-decisoes-tecnicas.md`.)
 - [ ] Commitar o `.gitignore` **antes** de criar `backend/.env.production.local`; então rodar o
       seed de categorias **uma vez**, da máquina local (comando em `05-decisoes-tecnicas.md`).
-- [ ] UptimeRobot free (5 min) apontando para `https://api.renzodev.com.br/health`.
+- [ ] UptimeRobot free (5 min) apontando para `https://fincontrol-api.rossosoftware.com/health`.
 - [ ] Verificar `TRUST_PROXY_HOPS` com os dois testes de `05-decisoes-tecnicas.md`.
 - [ ] Testar produção — roteiro de 9 passos em `05-decisoes-tecnicas.md`, Sprint 16.
 

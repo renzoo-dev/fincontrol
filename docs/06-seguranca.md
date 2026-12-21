@@ -28,7 +28,7 @@ Definido na Sprint 04 e revisado na Sprint 12 (ver `05-decisoes-tecnicas.md`): J
 
 **Atenção ao mudar de domínio:** o valor depende de frontend e API compartilharem o eTLD+1. Se um dos dois sair do `rossosoftware.com`, `lax` para de enviar o cookie e a sessão morre no reload, silenciosamente. Não é configurável por variável de ambiente de propósito.
 
-**Isso não dispensa CORS.** *Same-site* compara o domínio registrável e decide se o navegador **anexa** o cookie; *same-origin* compara esquema + host + porta e decide se o navegador **entrega a resposta** ao JS. `app.` e `api.` são o mesmo site e origens diferentes: `cors({ credentials: true })` e `credentials: 'include'` continuam necessários.
+**Isso não dispensa CORS.** *Same-site* compara o domínio registrável e decide se o navegador **anexa** o cookie; *same-origin* compara esquema + host + porta e decide se o navegador **entrega a resposta** ao JS. `fincontrol.` e `fincontrol-api.` são o mesmo site e origens diferentes: `cors({ credentials: true })` e `credentials: 'include'` continuam necessários.
 
 **Limitação conhecida:** o access token continua válido até 15 min após logout ou reset de senha — inerente ao JWT stateless. O refresh é revogado na hora.
 
@@ -68,7 +68,7 @@ Necessário para impedir abuso, especialmente em: login, cadastro, recuperação
 
 Em produção, toda comunicação deve usar HTTPS. Vercel e Render emitem e renovam os
 certificados automaticamente, inclusive para os domínios próprios
-(`app.renzodev.com.br` e `api.renzodev.com.br`). `Strict-Transport-Security` é enviado
+(`fincontrol.rossosoftware.com` e `fincontrol-api.rossosoftware.com`). `Strict-Transport-Security` é enviado
 apenas em produção (ver "Headers de segurança").
 
 ## Validação

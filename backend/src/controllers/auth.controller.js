@@ -11,8 +11,8 @@ const REFRESH_COOKIE_PATH = '/auth';
 // Isto revisa a decisão da Sprint 12, que usava 'none' em produção. Na época o
 // frontend ficaria em *.vercel.app e a API em *.up.railway.app — sites
 // diferentes para o navegador, onde 'lax' não enviaria o cookie e a sessão
-// morreria a cada reload. Com o domínio próprio definido na Sprint 16, os dois
-// passaram a ser app.renzodev.com.br e api.renzodev.com.br: mesmo domínio
+// morreria a cada reload. Com domínio próprio, os dois passaram a ser
+// fincontrol.rossosoftware.com e fincontrol-api.rossosoftware.com: mesmo domínio
 // registrável (mesmo eTLD+1), portanto MESMO SITE, e 'lax' volta a funcionar.
 //
 // O ganho é concreto: 'lax' devolve a proteção CSRF implícita do
@@ -20,12 +20,13 @@ const REFRESH_COOKIE_PATH = '/auth';
 // depender de cookie de terceiros — que Safari e Brave bloqueiam por padrão.
 //
 // ATENÇÃO AO MUDAR DE DOMÍNIO: este valor depende de frontend e API
-// compartilharem o eTLD+1. Se um dos dois sair do renzodev.com.br, 'lax' para
+// compartilharem o eTLD+1. Se um dos dois sair do rossosoftware.com, 'lax' para
 // de enviar o cookie e a sessão morre no reload, sem erro visível. Não é
 // configurável por variável de ambiente de propósito — seria complexidade
 // antecipada para um cenário que não existe (docs/05-decisoes-tecnicas.md).
 //
-// Nada disso dispensa CORS: app. e api. são o mesmo SITE e origens DIFERENTES.
+// Nada disso dispensa CORS: fincontrol. e fincontrol-api. são o mesmo SITE e
+// origens DIFERENTES.
 // `cors({ credentials: true })` em app.js e `credentials: 'include'` em
 // frontend/src/lib/api.js continuam necessários.
 //

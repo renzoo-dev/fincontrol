@@ -78,8 +78,8 @@ npm test
 
 | | Onde | Root directory |
 |---|---|---|
-| Frontend | Vercel — `app.renzodev.com.br` | `frontend/` |
-| Backend | Render — `api.renzodev.com.br` | `backend/` |
+| Frontend | Vercel — `fincontrol.rossosoftware.com` | `frontend/` |
+| Backend | Render — `fincontrol-api.rossosoftware.com` | `backend/` |
 | Postgres | Supabase (*session pooler*) | — |
 
 O root directory é configuração de painel em cada plataforma, não de código.
