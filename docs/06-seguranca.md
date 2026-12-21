@@ -22,11 +22,11 @@ O sistema deve ter: cadastro, login, logout, verificação de e-mail, recuperaç
 
 Definido na Sprint 04 e revisado na Sprint 12 (ver `05-decisoes-tecnicas.md`): JWT de acesso (15 min, em memória no cliente — nunca `localStorage`) + refresh token opaco de alta entropia, guardado apenas como hash SHA-256, com rotação single-use e revogação em logout e reset de senha. Transporte do refresh em cookie `httpOnly`, restrito a `path=/auth`.
 
-`sameSite` é **`lax` nos dois ambientes** desde a Sprint 16; só `secure` varia (não há https em localhost). Isso revisa a Sprint 12, que usava `none` em produção porque a premissa era frontend e API em domínios diferentes (`*.vercel.app` e `*.up.railway.app`). Com o domínio próprio, `app.renzodev.com.br` e `api.renzodev.com.br` compartilham o mesmo domínio registrável (mesmo eTLD+1) e são **mesmo site**, então `lax` envia o cookie normalmente.
+`sameSite` é **`lax` nos dois ambientes** desde a Sprint 16; só `secure` varia (não há https em localhost). Isso revisa a Sprint 12, que usava `none` em produção porque a premissa era frontend e API em domínios diferentes (`*.vercel.app` e `*.up.railway.app`). Com o domínio próprio, `fincontrol.rossosoftware.com` (frontend) e `fincontrol-api.rossosoftware.com` (API) compartilham o mesmo domínio registrável (mesmo eTLD+1) e são **mesmo site**, então `lax` envia o cookie normalmente.
 
 **O trade-off de CSRF registrado na Sprint 12 está fechado:** `lax` devolve a proteção implícita do `POST /auth/refresh`, e o cookie deixa de ser cookie de terceiros — que Safari (ITP) e Brave bloqueiam por padrão, o que faria a sessão morrer no reload sem erro visível.
 
-**Atenção ao mudar de domínio:** o valor depende de frontend e API compartilharem o eTLD+1. Se um dos dois sair do `renzodev.com.br`, `lax` para de enviar o cookie e a sessão morre no reload, silenciosamente. Não é configurável por variável de ambiente de propósito.
+**Atenção ao mudar de domínio:** o valor depende de frontend e API compartilharem o eTLD+1. Se um dos dois sair do `rossosoftware.com`, `lax` para de enviar o cookie e a sessão morre no reload, silenciosamente. Não é configurável por variável de ambiente de propósito.
 
 **Isso não dispensa CORS.** *Same-site* compara o domínio registrável e decide se o navegador **anexa** o cookie; *same-origin* compara esquema + host + porta e decide se o navegador **entrega a resposta** ao JS. `app.` e `api.` são o mesmo site e origens diferentes: `cors({ credentials: true })` e `credentials: 'include'` continuam necessários.
 
