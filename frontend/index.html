@@ -4,6 +4,30 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>FinControl</title>
+
+    <!--
+      Preview do link quando compartilhado (LinkedIn, WhatsApp, X etc.).
+      Os robôs dessas plataformas não executam JS: leem só este HTML, por isso
+      as tags ficam aqui e não no React. As URLs precisam ser absolutas — o
+      robô não resolve caminho relativo. O texto é em inglês de propósito:
+      o público do preview é o portfólio, não o usuário do app.
+    -->
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://fincontrol.rossosoftware.com" />
+    <meta property="og:title" content="FinControl — Personal Finance" />
+    <meta
+      property="og:description"
+      content="Track your bank accounts, income, expenses and transfers in one place."
+    />
+    <meta property="og:image" content="https://fincontrol.rossosoftware.com/og-image.png" />
+
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="FinControl — Personal Finance" />
+    <meta
+      name="twitter:description"
+      content="Track your bank accounts, income, expenses and transfers in one place."
+    />
+    <meta name="twitter:image" content="https://fincontrol.rossosoftware.com/og-image.png" />
     <script>
       /*
        * Aplica o tema ANTES do primeiro paint.
