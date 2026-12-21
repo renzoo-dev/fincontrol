@@ -2206,7 +2206,7 @@ Estas ainda não foram tomadas — devem ser avaliadas conforme o objetivo do pr
 
 - ~~Estratégia de cache.~~ **Resolvida na Sprint 15:** nenhuma camada de cache. A duplicação real foi removida por construção; ver o gatilho de revisão na seção da Sprint 15.
 - ~~Provedor de serviço de e-mail.~~ **Resolvida na Sprint 16:** Resend, via `fetch` nativo.
-- ~~Provedor de deploy / hospedagem.~~ **Resolvida na Sprint 16:** Vercel (frontend) + Render (backend) + Supabase (Postgres), sob `renzodev.com.br`. A Railway foi a primeira escolha e caiu por não ter mais tier gratuito.
+- ~~Provedor de deploy / hospedagem.~~ **Resolvida na Sprint 16:** Vercel (frontend) + Render (backend) + Supabase (Postgres), sob `rossosoftware.com` (inicialmente `renzodev.com.br`; ver a atualização na seção do cookie de refresh). A Railway foi a primeira escolha e caiu por não ter mais tier gratuito.
 - ~~CI/CD.~~ **Resolvida na Sprint 16:** CD nativo das plataformas; GitHub Actions só para CI em PR.
 - ~~Estratégia de monitoramento/observabilidade.~~ **Resolvida na Sprint 16:** logs e métricas da plataforma, uptime externo em `/health`, logs de requisição em JSON. Sentry avaliado e adiado.
 - Política de exclusão/anonimização de dados (LGPD, se relevante).
