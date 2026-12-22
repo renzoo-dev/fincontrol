@@ -2,6 +2,7 @@ import { useId } from 'react';
 import { useForm, Controller } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { toast } from 'sonner';
+import MoneyInput from '@/components/MoneyInput';
 import ErrorState from '@/components/state/ErrorState';
 import LoadingState from '@/components/state/LoadingState';
 import { Button } from '@/components/ui/button';
@@ -153,7 +154,7 @@ function CategoryField({ control, categories, type, error }) {
 // repetido no documento quebra a associação <label for> — o clique no rótulo
 // focaria o campo errado. Hoje o Radix desmonta a aba inativa e o problema não
 // aparece, mas depender disso é frágil.
-function AmountAndDateFields({ register, errors }) {
+function AmountAndDateFields({ register, control, errors }) {
   const amountId = useId();
   const dateId = useId();
 
@@ -161,12 +162,15 @@ function AmountAndDateFields({ register, errors }) {
     <div className="grid gap-4 sm:grid-cols-2">
       <Field data-invalid={Boolean(errors.amount) || undefined}>
         <FieldLabel htmlFor={amountId}>Valor</FieldLabel>
-        <Input
-          id={amountId}
-          inputMode="decimal"
-          placeholder="0,00"
-          aria-invalid={Boolean(errors.amount)}
-          {...register('amount')}
+        {/* Controller, e não register(): o MoneyInput mostra "R$ 1.234,56" mas o
+            formulário guarda "1234.56". register() leria o texto exibido direto
+            do DOM; o Controller conversa pelo value/onChange do componente. */}
+        <Controller
+          control={control}
+          name="amount"
+          render={({ field }) => (
+            <MoneyInput id={amountId} aria-invalid={Boolean(errors.amount)} {...field} />
+          )}
         />
         {errors.amount && <FieldError errors={[errors.amount]} />}
       </Field>
@@ -237,9 +241,9 @@ function EntryForm({ type, accounts, categories, transaction, onSuccess, onCance
     formState: { errors, isSubmitting },
   } = useForm({
     resolver: zodResolver(entrySchema),
-    // `amount` chega da API como "1000" (o Prisma.Decimal corta zeros à direita)
-    // e `date` já vem "YYYY-MM-DD" — os dois formatos passam pelo schema sem
-    // tratamento extra.
+    // `amount` chega da API como "1000" (o Prisma.Decimal corta zeros à direita):
+    // o MoneyInput o exibe como R$ 1.000,00 e, se não for tocado, ele segue
+    // assim no PATCH — formato que o regex aceita. `date` já vem "YYYY-MM-DD".
     defaultValues: isEditing
       ? {
           accountId: transaction.accountId,
@@ -290,7 +294,7 @@ function EntryForm({ type, accounts, categories, transaction, onSuccess, onCance
           error={errors.categoryId}
         />
 
-        <AmountAndDateFields register={register} errors={errors} />
+        <AmountAndDateFields register={register} control={control} errors={errors} />
         <DescriptionField register={register} errors={errors} />
         <FormError error={errors.root} />
       </FieldGroup>
@@ -375,7 +379,7 @@ function TransferForm({ accounts, transfer, onSuccess, onCancel }) {
           accounts={accounts}
           error={errors.toAccountId}
         />
-        <AmountAndDateFields register={register} errors={errors} />
+        <AmountAndDateFields register={register} control={control} errors={errors} />
         <DescriptionField register={register} errors={errors} />
         <FormError error={errors.root} />
       </FieldGroup>

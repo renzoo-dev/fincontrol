@@ -3,6 +3,7 @@ import { useForm, Controller } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { toast } from 'sonner';
 import BankIcon from '@/components/BankIcon';
+import MoneyInput from '@/components/MoneyInput';
 import ErrorState from '@/components/state/ErrorState';
 import LoadingState from '@/components/state/LoadingState';
 import { Button } from '@/components/ui/button';
@@ -15,7 +16,6 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field';
-import { Input } from '@/components/ui/input';
 import {
   Select,
   SelectContent,
@@ -39,7 +39,6 @@ function AccountForm({ banks, onSuccess, onCancel }) {
   const balanceId = useId();
 
   const {
-    register,
     control,
     handleSubmit,
     setError,
@@ -104,12 +103,14 @@ function AccountForm({ banks, onSuccess, onCancel }) {
 
         <Field data-invalid={Boolean(errors.initialBalance) || undefined}>
           <FieldLabel htmlFor={balanceId}>Saldo inicial</FieldLabel>
-          <Input
-            id={balanceId}
-            inputMode="decimal"
-            placeholder="0,00"
-            aria-invalid={Boolean(errors.initialBalance)}
-            {...register('initialBalance')}
+          {/* Controller pelo mesmo motivo do campo de valor do TransactionModal:
+              o texto exibido ("R$ 0,00") não é o valor do formulário ("0.00"). */}
+          <Controller
+            control={control}
+            name="initialBalance"
+            render={({ field }) => (
+              <MoneyInput id={balanceId} aria-invalid={Boolean(errors.initialBalance)} {...field} />
+            )}
           />
           {/* RN01/RN02: o saldo inicial é o ponto de partida e não volta a ser
               editável; o saldo atual passa a ser sempre calculado a partir das

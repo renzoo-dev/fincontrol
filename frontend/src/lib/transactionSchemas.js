@@ -1,5 +1,4 @@
 import { z } from 'zod';
-import { normalizeMoney } from '@/lib/money';
 
 // Espelho de backend/src/schemas/{common,transaction,transfer}.schema.js.
 // A validação daqui é conveniência para o usuário; a que vale é sempre a do
@@ -7,13 +6,16 @@ import { normalizeMoney } from '@/lib/money';
 // recuse no cliente exatamente o que o servidor recusaria, sem surpresa.
 
 // RN07: amount é sempre positivo (> 0).
-const amount = z.preprocess(
-  normalizeMoney,
-  z
-    .string()
-    .regex(/^\d+(\.\d{1,2})?$/, 'Valor deve ser um valor monetário válido (ex: 100 ou 100,50)')
-    .refine((value) => Number(value) > 0, 'Valor deve ser maior que zero'),
-);
+//
+// O valor já chega no formato canônico da API ("1234.56"), montado pelo
+// MoneyInput a partir de dígitos — não há o que normalizar. Na prática, só a
+// string vazia (nada digitado) falha aqui; o regex fica como espelho do backend
+// e como guarda, caso algum valor chegue por outro caminho.
+const amount = z
+  .string()
+  .min(1, 'Informe o valor')
+  .regex(/^\d+(\.\d{1,2})?$/, 'Valor inválido')
+  .refine((value) => Number(value) > 0, 'Valor deve ser maior que zero');
 
 // RN09: a data financeira do evento é um dia do calendário, no formato que a
 // coluna DATE do backend aceita. É exatamente o que <input type="date"> produz.
