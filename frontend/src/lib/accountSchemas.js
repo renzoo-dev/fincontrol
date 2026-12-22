@@ -1,5 +1,4 @@
 import { z } from 'zod';
-import { normalizeMoney } from '@/lib/money';
 
 // Espelho de backend/src/schemas/account.schema.js. Como em
 // transactionSchemas.js, a validação daqui é conveniência para quem preenche;
@@ -10,15 +9,13 @@ import { normalizeMoney } from '@/lib/money';
 // `.refine(> 0)` aqui: é justamente a diferença em relação ao `amount` de uma
 // movimentação (RN07), e o backend faz a mesma distinção entre account.schema.js
 // e common.schema.js.
-const initialBalance = z.preprocess(
-  normalizeMoney,
-  z
-    .string()
-    .regex(
-      /^\d+(\.\d{1,2})?$/,
-      'Saldo inicial deve ser um valor monetário válido (ex: 100 ou 100,50)',
-    ),
-);
+//
+// Como o `amount`, o valor chega pronto do MoneyInput ("1234.56" ou "0.00"); o
+// vazio significa "nada digitado", e a mensagem lembra que zero é aceito.
+const initialBalance = z
+  .string()
+  .min(1, 'Informe o saldo inicial (pode ser R$ 0,00)')
+  .regex(/^\d+(\.\d{1,2})?$/, 'Saldo inicial inválido');
 
 // O backend valida `bankName` contra a lista fixa de constants/banks.js
 // (z.enum). Aqui basta exigir que algo tenha sido escolhido: as opções vêm de

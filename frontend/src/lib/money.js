@@ -1,34 +1,49 @@
-// Normalização de valor monetário digitado.
+// Conversões do campo de valor monetário (MoneyInput).
 //
-// Quem digita "1.234,56" está escrevendo em português; a API espera o formato
-// canônico "1234.56". A normalização acontece antes da validação, então o regex
-// dos schemas é literalmente o mesmo do backend, sem precisar afrouxar para
-// acomodar vírgula — e o que sai no payload é sempre o formato que a API aceita.
+// O campo é "estilo banco": a pessoa digita só dígitos e o número se forma da
+// direita para a esquerda (1 → R$ 0,01, 10 → R$ 0,10, 100 → R$ 1,00). Não há
+// separador para interpretar, então a ambiguidade do antigo `normalizeMoney`
+// ("100.50" é decimal ou milhar?), que causou o bug de 100x da Sprint 09,
+// deixa de existir. Ver docs/05-decisoes-tecnicas.md (MoneyInput).
 //
-// O ponto só é tratado como separador de milhar quando existe uma vírgula na
-// string. Sem essa condição, "100.50" (ponto como decimal, que é o que muita
-// gente digita) viraria "10050" — R$ 100,50 enviado como R$ 10.050,00, um erro
-// de 100x e silencioso. Foi um bug real, encontrado na Sprint 09.
-//
-// Fica ambíguo apenas "1.234" sem vírgula: pode ser mil duzentos e trinta e
-// quatro ou 1,234. Deliberadamente NÃO adivinhamos — sem vírgula o ponto é
-// decimal, então "1.234" tem 3 casas e é recusado pelo regex com mensagem
-// clara. Errar em voz alta é melhor do que converter errado em silêncio.
-//
-// Mora aqui, e não em transactionSchemas.js, desde que o formulário de conta
-// passou a precisar da mesma regra (Sprint 14) — é duplicação real surgindo
-// pela 2ª vez, mesmo critério que levou `money` para common.schema.js no
-// backend na Sprint 07.
-function normalizeMoney(value) {
-  if (typeof value !== 'string') return value;
+// Enquanto se digita, o valor passa por centavos inteiros, e nunca por
+// ponto flutuante: `0.1 + 0.2 !== 0.3` em JS, mas `10 + 20 === 30`. A conversão
+// para o formato canônico que a API aceita ("1234.56") é feita só com
+// aritmética inteira.
 
-  const trimmed = value.trim();
+// NUMERIC(14,2) no banco: 14 dígitos no total, ou seja, até 999.999.999.999,99.
+// O limite também mantém os centavos muito abaixo de Number.MAX_SAFE_INTEGER
+// (16 dígitos) — sem ele, a partir do 17º dígito o inteiro perderia precisão.
+const MAX_DIGITS = 14;
 
-  if (trimmed.includes(',')) {
-    return trimmed.replace(/\./g, '').replace(',', '.');
-  }
+/**
+ * Formato canônico da API → centavos inteiros.
+ *
+ * Aceita o que a API devolve, que o Prisma.Decimal corta zeros à direita
+ * ("1000", "100.5"), e o que o próprio MoneyInput emite ("100.50").
+ *
+ * @param {string} value
+ * @returns {number|null}  null para string vazia (nada digitado)
+ */
+function moneyStringToCents(value) {
+  if (typeof value !== 'string' || value === '') return null;
 
-  return trimmed;
+  const [integerPart, fractionPart = ''] = value.split('.');
+
+  return Number(integerPart) * 100 + Number(fractionPart.padEnd(2, '0'));
 }
 
-export { normalizeMoney };
+/**
+ * Centavos inteiros → formato canônico da API, sempre com 2 casas ("100.50").
+ *
+ * @param {number} cents
+ * @returns {string}
+ */
+function centsToMoneyString(cents) {
+  const integerPart = Math.floor(cents / 100);
+  const fractionPart = String(cents % 100).padStart(2, '0');
+
+  return `${integerPart}.${fractionPart}`;
+}
+
+export { MAX_DIGITS, moneyStringToCents, centsToMoneyString };
