@@ -394,6 +394,10 @@ Isso também resolve o `<StrictMode>`, que em desenvolvimento executa os efeitos
 
 **Normalização de valor monetário — e um bug encontrado no teste.**
 
+> **Substituído pelo `MoneyInput` (entrada bancária, pós-Sprint 16).** `normalizeMoney` foi
+> removido; o registro abaixo fica como histórico do problema que motivou a troca. Ver
+> "MoneyInput — entrada de valor estilo banco", no fim das decisões resolvidas.
+
 `frontend/src/lib/transactionSchemas.js` normaliza o que o usuário digita para o formato canônico que a API aceita (`"1234.56"`), antes de validar. Isso permite que o regex seja **literalmente o mesmo** do backend, sem afrouxá-lo para acomodar vírgula.
 
 **O bug:** a primeira implementação removia *todos* os pontos (`replace(/\./g, '')`), assumindo que ponto é sempre separador de milhar. Correto para `"1.234,56"` → `"1234.56"`; **catastrófico** para `"100.50"`, que virava `"10050"` — R$ 100,50 enviado como R$ 10.050,00. Erro de 100x, sem nenhum sinal na interface. Detectado ao exercitar o schema isoladamente, não pela tela.
@@ -1308,6 +1312,9 @@ saldo inicial — mesmo critério que levou `money`/`date`/`description` para `c
 backend na Sprint 07. O schema do saldo inicial **não** tem `.refine(> 0)`: zero é válido numa conta
 que começa zerada (RN01), diferente do `amount` de uma movimentação (RN07).
 
+> **Substituído:** `normalizeMoney` foi removido com a entrada bancária (`MoneyInput`) — ver
+> "MoneyInput — entrada de valor estilo banco". A distinção RN01 × RN07 continua valendo.
+
 **Decisão: `createAccountSchema` passou a ser `.strict()`, como `updateAccountSchema` já era.**
 
 Encontrado ao verificar esta sprint: só o schema de atualização era estrito. Um `bankImg` enviado
@@ -2199,6 +2206,58 @@ Executado uma vez, no domínio próprio, depois que todos os painéis estiverem 
 `frontend/src/pages/ResetPassword.jsx` (novo), `frontend/src/lib/authSchemas.js` (novo);
 `.github/workflows/ci.yml` (novo); `README.md`.
 **Sem migration** — nenhuma mudança em `schema.prisma`. **Suíte da Sprint 13 continua 27/27.**
+
+### MoneyInput — entrada de valor estilo banco (pós-Sprint 16)
+
+**Decisão: os campos de valor (movimentação e saldo inicial) passam a ser "estilo banco"** — só
+dígitos, o número se forma da direita para a esquerda (1 → R$ 0,01 → 10 → R$ 0,10 → 100 → R$ 1,00).
+Componente: `frontend/src/components/MoneyInput.jsx`.
+
+**Por quê:** o campo livre dependia de `normalizeMoney` adivinhar se o ponto era decimal ou milhar —
+a ambiguidade que causou o bug de 100x da Sprint 09 e que deixava `"1.234"` recusado sem solução
+boa. Sem separador digitado, não há o que adivinhar: o formato inválido deixa de ser digitável.
+
+**Como funciona:**
+
+- **O valor do formulário é o formato canônico da API** (`"1234.56"`), ou `''` quando nada foi
+  digitado. O contrato da API não mudou, a edição recebe o valor da API sem conversão (`"1000"`
+  exibe R$ 1.000,00) e o regex dos schemas do frontend continua espelhando o do backend.
+- **Centavos inteiros no meio do caminho.** A cada mudança, o texto do campo é reduzido aos seus
+  dígitos, lido como centavos inteiros e convertido de volta com aritmética inteira
+  (`lib/money.js`) — nunca por ponto flutuante.
+- **A decisão é tomada no `onChange`, comparando os dígitos de antes e de depois, não no
+  `onKeyDown`.** Teclados virtuais do Android mandam `key: "Unidentified"` (keyCode 229) no
+  keydown; um campo baseado em tecla quebra justamente no celular. O mesmo caminho cobre colar e
+  "selecionar tudo + digitar".
+- **Vazio × zero pela contagem crua de dígitos** (antes de tirar zeros à esquerda). Sem dígitos →
+  `''`. Dígitos diminuíram e o resultado é 0 centavos → `''` (sem isso o Backspace ficaria preso em
+  R$ 0,00, que tem 3 dígitos na tela). Qualquer outro caso emite o valor, inclusive `"0.00"` —
+  digitar 0 num campo vazio é um zero de verdade, e saldo inicial zero é válido (RN01).
+- **Cursor sempre no fim** (`onSelect`), para o Backspace remover sempre o último dígito; uma
+  seleção de verdade é respeitada.
+- **Limite de 14 dígitos** (R$ 999.999.999.999,99), o mesmo do `NUMERIC(14,2)`. Não existia limite
+  máximo em nenhuma das camadas Zod — só no banco, onde estourar daria erro do Postgres. O limite
+  também mantém os centavos bem abaixo de `Number.MAX_SAFE_INTEGER`. O backend **não** foi
+  alterado: valor acima do limite enviado direto à API continua sendo um caso não tratado.
+- **Campo vazio mostra "R$ 0,00" como placeholder** e enviar vazio continua dando erro, como antes
+  (decisão do desenvolvedor). A alternativa — começar em R$ 0,00 — faria uma conta ser criada com
+  saldo zero sem que a pessoa digitasse nada.
+- **Controller em vez de `register`** nesses dois campos. A Sprint 09 deixou campos de texto em
+  `register` por ser mais barato; aqui o texto exibido (`"R$ 1.234,56"`) não é o valor do
+  formulário (`"1234.56"`), e `register` leria o texto do DOM.
+
+**Alternativa avaliada: `react-currency-input-field`.** Descartada: é um campo de digitação livre
+com separadores — a mesma ambiguidade que se queria remover. Não tem modo "da direita para a
+esquerda" durante a digitação (`fixedDecimalLength` só age no blur; `transformRawValue` exigiria
+escrever a mesma lógica por cima da biblioteca). O argumento a favor de uma biblioteca — cursor
+difícil de acertar à mão — quase desaparece no estilo banco, em que o cursor fica preso no fim.
+Resultado: ~100 linhas próprias, sem dependência nova.
+
+**Onde é aplicado:** `frontend/src/components/MoneyInput.jsx` (novo), `frontend/src/lib/money.js`
+(`normalizeMoney` removido; `MAX_DIGITS`, `moneyStringToCents`, `centsToMoneyString`),
+`frontend/src/lib/transactionSchemas.js`, `frontend/src/lib/accountSchemas.js`,
+`frontend/src/components/transaction/TransactionModal.jsx`,
+`frontend/src/components/account/AccountModal.jsx`. **Sem mudança no backend.**
 
 ## Decisões pendentes
 
