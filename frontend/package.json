@@ -36,7 +36,7 @@
     "eslint-plugin-react-hooks": "^5.0.0",
     "globals": "^15.9.0",
     "prettier": "^3.3.3",
-    "shadcn": "^4.21.0",
+    "shadcn": "^4.24.1",
     "vite": "8.2.2"
   },
   "engines": {
