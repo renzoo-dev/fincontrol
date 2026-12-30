@@ -4,13 +4,14 @@
 # cada push na main), então nenhum token de deploy precisa existir como secret
 # aqui. Ver docs/05-decisoes-tecnicas.md, Sprint 16.
 #
-# A `main` não tem branch protection, então este workflow é informativo, não um
-# portão. Quem faz o papel de portão é a opção de auto-deploy do Render
+# A `main` é protegida por ruleset (PR obrigatório, histórico linear, só rebase
+# merge), mas o ruleset não exige que este workflow passe: ele é informativo,
+# não um portão. Quem faz o papel de portão é a opção de auto-deploy do Render
 # condicionada a "after CI checks pass".
 #
-# O repositório é privado, onde vale o teto de 2.000 min/mês do plano gratuito
-# do GitHub Actions — por isso o `concurrency` abaixo cancela execuções
-# superadas em vez de deixar duas rodando pelo mesmo PR.
+# O repositório é público, e runners padrão são gratuitos em repositórios
+# públicos. O `concurrency` abaixo continua útil: cancela execuções superadas,
+# para o resultado do PR ser sempre o do último push.
 name: CI
 
 on:
@@ -19,7 +20,7 @@ on:
     branches: [main]
 
 # Uma execução por branch. Um push novo cancela a anterior, que já não interessa
-# a ninguém e só consumiria minutos.
+# a ninguém e só ocuparia um runner.
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
