@@ -2,6 +2,10 @@
 node_modules/
 
 # Environment variables
+# Regra geral: todo .env* é ignorado, menos os modelos (*.example). As entradas
+# explícitas abaixo são redundantes, mas documentam os arquivos que existem.
+.env*
+!.env*.example
 .env
 .env.test
 # Credencial do Postgres de produção (Supabase), usada só para disparos manuais
@@ -9,9 +13,17 @@ node_modules/
 # `prisma migrate resolve`. Ver docs/05-decisoes-tecnicas.md, Sprint 16.
 .env.production.local
 
+# Ambientes do Bruno: só o modelo com valores fictícios é versionado.
+# Ver backend/bruno/README.md.
+backend/bruno/environments/*
+!backend/bruno/environments/Example.bru
+
 # Build output
 dist/
 build/
+
+# Test coverage
+coverage/
 
 # Prisma generated client
 backend/src/generated/prisma/
@@ -23,3 +35,5 @@ backend/src/generated/prisma/
 # AI agents
 .agents/skills/
 .claude/skills/apple-design
+.claude/settings.local.json
+skills-lock.json
