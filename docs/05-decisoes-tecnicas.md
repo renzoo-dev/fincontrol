@@ -253,6 +253,8 @@ abaixo.
 
 **Não é** uma decisão de estratégia de testes automatizados — isso continua pendente (ver abaixo). IDs de recursos (`accountId`, `destinationAccountId`, `categoryId`, `transactionId`, `transferId`) e tokens de e-mail (`verifyEmailToken`, `resetPasswordToken`) ficam como variáveis de ambiente vazias, preenchidas manualmente pelo desenvolvedor durante o teste — nenhum dado de exemplo fixo foi criado.
 
+> **Atualização (30/12/2026, repositório público):** e-mail e senha de teste saíram das requisições e viraram as variáveis `testEmail`, `testPassword` e `testNewPassword`. Só `environments/Example.bru` é versionado, com valores fictícios; os ambientes reais (`Local.bru`, `Production.bru`) passaram a ser ignorados pelo git. Ver `backend/bruno/README.md`.
+
 ### Sprint 07 — Transferências
 
 **Decisão: recurso próprio `/transfers`, não uma ação dentro de `/transactions`.** `backend/src/routes/transfer.routes.js`, `transfer.controller.js`, `transfer.service.js` e `transfer.schema.js` seguem o mesmo padrão de camadas já usado por accounts/transactions/categories (routes → controller → service, sem Repository).
@@ -1974,6 +1976,10 @@ sendo disciplina, não imposição do GitHub. **Compensação no Render:** se o 
 *auto-deploy* condicionado a *"After CI checks pass"*, usar essa opção; é o que impede um
 commit vermelho na `main` de virar deploy, que é justamente o que a branch protection faria.
 
+> **Atualização (30/12/2026, repositório público):** a `main` agora tem ruleset — PR obrigatório,
+> histórico linear, só *rebase merge*, sem force push nem exclusão. O CI **não** é check
+> obrigatório nesse ruleset, então continua informativo e a compensação no Render segue valendo.
+
 **O Postgres do CI é `postgres:16`**, mesma major do ambiente de desenvolvimento (16.15). Os
 testes são de integração contra um banco real, então a versão importa: `NUMERIC`,
 `TRUNCATE ... CASCADE` e os CHECK constraints precisam se comportar como em dev e produção.
@@ -2007,6 +2013,9 @@ por mês — folgado para o volume atual, mas vale revisitar se a frequência de
 muito. O `concurrency` com `cancel-in-progress` já evita gastar minutos com execuções
 superadas. **Quando o repositório virar público** (o projeto é de portfólio, e a Sprint 17 é
 a documentação pública), os minutos passam a ser ilimitados e esse teto deixa de existir.
+
+> **Atualização (30/12/2026):** o repositório é público. Runners padrão são gratuitos e o teto
+> acima não se aplica mais.
 
 **Sem filtro de `paths`** para pular o job do lado não alterado. Um job que não roda aparece
 como pendente, e um PR de frontend ficaria sem sinal nenhum do backend — sem branch protection
