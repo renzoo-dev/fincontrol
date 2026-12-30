@@ -12,13 +12,15 @@ post {
 
 body:json {
   {
-    "name": "Renzo Dev",
-    "email": "teste@fincontrol.com.br",
-    "password": "senha1234"
+    "name": "Usuário de Teste",
+    "email": "{{testEmail}}",
+    "password": "{{testPassword}}"
   }
 }
 
 docs {
+  Usa `testEmail` e `testPassword` do ambiente (ver `backend/bruno/README.md`).
+
   Cria o usuário de teste. Não emite token de acesso (isso só acontece no
   Login). O token de verificação de e-mail é apenas logado no console do
   backend (stub de e-mail, `utils/mailer.js`) — copie esse token para a
